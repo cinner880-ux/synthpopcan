@@ -719,3 +719,20 @@ def test_beginner_notebook_code_cells_execute(tmp_path: Path, monkeypatch) -> No
     assert Path("expanded-population.csv").is_file()
     assert Path("synthetic-linked-population/households.csv").is_file()
     assert Path("synthetic-linked-population/persons.csv").is_file()
+
+
+def test_rst_source_style() -> None:
+    """Sphinx checks syntax with warnings as errors. Check source layout here."""
+    errors = []
+    for path in Path("docs").rglob("*.rst"):
+        if "_build" in path.parts:
+            continue
+        source = path.read_bytes().decode("utf-8")
+        if "\r" in source or not source.endswith("\n"):
+            errors.append(f"{path}: use LF and end with a newline")
+        for number, line in enumerate(source.splitlines(), 1):
+            if line != line.rstrip() or "\t" in line:
+                errors.append(f"{path}:{number}: trailing whitespace or tab")
+            if len(line) > 88 and "://" not in line:
+                errors.append(f"{path}:{number}: exceeds 88 columns")
+    assert not errors, "\n".join(errors)

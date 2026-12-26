@@ -33,7 +33,7 @@ For a Markdown-only contribution, use this check instead. Replace `README.md`
 with the file you edited.
 
 ```bash
-uv run --locked --python 3.12 --no-default-groups --group docs mdformat --check README.md
+uv run --locked --python 3.13 --no-default-groups --group docs mdformat --check README.md
 ```
 
 These checks use public repository files. Use the full setup below for web
@@ -41,12 +41,12 @@ changes or to run the complete local check suite.
 
 ## Development Setup
 
-Use a supported Python version (3.11–3.15), `uv`, and Node.js 24. Python 3.12
-matches the quality and coverage jobs. Then install the Python
+Use a supported Python version (3.11–3.15), `uv`, and Node.js 24. The docs group requires Python 3.13 or later for Sphinx and patched Docutils.
+Quality uses Python 3.13 and coverage uses Python 3.12. Then install the Python
 and documentation dependencies:
 
 ```bash
-uv sync --group dev --group docs --extra performance
+uv sync --python 3.13 --group dev --group docs --extra performance
 ```
 
 Install web tooling:
@@ -370,14 +370,14 @@ and summarize only what the local reader needs. In particular:
 Build the documentation with warnings treated as errors:
 
 ```bash
-uv run sphinx-build -W -b html docs docs/_build/html
+uv run --group docs sphinx-build -W -b html docs docs/_build/html
 ```
 
 Check external links and source formatting separately:
 
 ```bash
-uv run sphinx-build -b linkcheck docs docs/_build/linkcheck
-uv run --group docs doc8 docs
+uv run --group docs sphinx-build -b linkcheck docs docs/_build/linkcheck
+uv run python -m pytest -q tests/test_docs.py
 git ls-files -z -- '*.md' | \
   xargs -0 uv run --group docs mdformat --check
 ```

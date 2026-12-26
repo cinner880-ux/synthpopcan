@@ -192,7 +192,7 @@ Build the documentation locally with:
 [`CONTRIBUTING.md`](https://github.com/dlq/synthpopcan/blob/main/CONTRIBUTING.md).
 
 ```bash
-uv run sphinx-build -W -b html docs docs/_build/html
+uv run --python 3.13 --group docs sphinx-build -W -b html docs docs/_build/html
 ```
 
 ## Data Policy

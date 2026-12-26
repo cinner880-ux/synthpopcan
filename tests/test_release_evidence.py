@@ -339,7 +339,7 @@ def test_local_release_check_matches_locked_ci_and_web_gates() -> None:
     ):
         assert markdown_check_fragment in local_check
         assert markdown_check_fragment in ci
-    assert "uv run --locked --group docs doc8 docs" in local_check
+    assert "uv run --locked python -m pytest -q tests/test_docs.py" in local_check
     assert "uv run --locked pyright src scripts" in local_check
     runner = "uv run --locked --extra performance python scripts/test_runner.py full --"
     assert runner in local_check

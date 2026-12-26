@@ -14,7 +14,7 @@ uv run --locked python scripts/audit_release_readiness.py complexity \
 uv run --locked cffconvert --validate
 git ls-files -z -- '*.md' | \
   xargs -0 uv run --locked --group docs mdformat --check
-uv run --locked --group docs doc8 docs
+uv run --locked python -m pytest -q tests/test_docs.py
 uv run --locked --extra performance python scripts/test_runner.py full -- \
   --cov=src/synthpopcan \
   --cov-branch \

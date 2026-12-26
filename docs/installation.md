@@ -292,7 +292,7 @@ dependencies.
 For documentation work:
 
 ```bash
-uv sync --group docs
+uv sync --python 3.13 --group docs
 ```
 
 ## Run the Command
