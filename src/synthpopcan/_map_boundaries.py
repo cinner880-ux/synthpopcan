@@ -72,6 +72,30 @@ def _shapefile_property_indices(
     return indices
 
 
+def _shapefile_properties(
+    geo_id: str, record: Sequence[object], indices: Mapping[str, int]
+) -> dict[str, object]:
+    properties: dict[str, object] = {"geo_id": geo_id}
+    for name, index in indices.items():
+        value = record[index]
+        properties[name] = value.strip() if isinstance(value, str) else value
+    return properties
+
+
+def _shapefile_rings(
+    lons: np.ndarray, lats: np.ndarray, offsets: Sequence[int], coord_precision: int
+) -> list[list[list[float]]]:
+    parts = list(offsets) + [len(lons)]
+    rings: list[list[list[float]]] = []
+    for i in range(len(offsets)):
+        lo, hi = parts[i], parts[i + 1]
+        ring = _simplify_ring(lons[lo:hi], lats[lo:hi], coord_precision)
+        if ring:
+            rings.append(ring)
+
+    return rings
+
+
 def _read_shapefile_geojson(
     shp_path: Path,
     id_field: str,
@@ -97,11 +121,19 @@ def _read_shapefile_geojson(
         property_indices = _shapefile_property_indices(field_names, property_fields)
 
         for sr in sf.iterShapeRecords():  # type: ignore[attr-defined]
-            geo_id = str(sr.record[id_idx]).strip()
+            record = sr.record
+            if record is None:  # pyshp 3.2 preserves deleted DBF rows as None.
+                continue
+            geo_id = str(record[id_idx]).strip()
             if keep_ids is not None and geo_id not in keep_ids:
                 continue
 
             shape = sr.shape
+            if shape is None:
+                raise ValueError(
+                    f"Missing geometry for {id_field}={geo_id} in {shp_path}. "
+                    "Check that the .shp and .dbf files are from the same download."
+                )
             pts = np.array(shape.points, dtype=np.float64)
             if len(pts) == 0:
                 continue
@@ -113,14 +145,7 @@ def _read_shapefile_geojson(
             bbox[2] = max(bbox[2], float(lons.max()))
             bbox[3] = max(bbox[3], float(lats.max()))
 
-            parts = list(shape.parts) + [len(pts)]
-            rings: list[list[list[float]]] = []
-            for i in range(len(shape.parts)):
-                lo, hi = parts[i], parts[i + 1]
-                ring = _simplify_ring(lons[lo:hi], lats[lo:hi], coord_precision)
-                if ring:
-                    rings.append(ring)
-
+            rings = _shapefile_rings(lons, lats, shape.parts, coord_precision)
             if not rings:
                 continue
 
@@ -134,13 +159,9 @@ def _read_shapefile_geojson(
             geom_type = "MultiPolygon" if len(polygons) > 1 else "Polygon"
             coords = polygons if geom_type == "MultiPolygon" else polygons[0]
 
-            properties = {"geo_id": geo_id}
-            for name, index in property_indices.items():
-                value = sr.record[index]
-                properties[name] = value.strip() if isinstance(value, str) else value
             feature = {
                 "type": "Feature",
-                "properties": properties,
+                "properties": _shapefile_properties(geo_id, record, property_indices),
                 "geometry": {"type": geom_type, "coordinates": coords},
             }
             if feature_sink is None:
