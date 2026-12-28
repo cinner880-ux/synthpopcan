@@ -1206,7 +1206,9 @@ def _minimal_calibrate_files(tmp_path: Path) -> dict[str, Path]:
     }
 
 
-def test_cli_calibrate_linked_weights_out_and_report_out(tmp_path: Path) -> None:
+def test_cli_calibrate_linked_weights_out_and_report_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     f = _minimal_calibrate_files(tmp_path)
 
     exit_code = main(
@@ -1227,8 +1229,51 @@ def test_cli_calibrate_linked_weights_out_and_report_out(tmp_path: Path) -> None
     )
 
     assert exit_code == 0
+    assert "Household reuse within areas" not in capsys.readouterr().out
     assert (f["output"] / "weights.csv").exists()
     assert (f["output"] / "report.json").exists()
+
+
+@pytest.mark.parametrize("output_format", ["summary", "json"])
+def test_cli_calibration_reports_reuse_within_areas(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], output_format: str
+) -> None:
+    files = _minimal_calibrate_files(tmp_path)
+    files["controls"].write_text(
+        "margin,dimensions,tract,household_size,count\n"
+        'size,"tract,household_size",A,1,2\n'
+        'size,"tract,household_size",A,2,1\n'
+        'size,"tract,household_size",B,1,1\n'
+        'size,"tract,household_size",B,2,3\n'
+    )
+    assert (
+        main(
+            [
+                "geo",
+                "calibrate",
+                str(tmp_path),
+                "--controls",
+                str(files["controls"]),
+                "--geo-dimension",
+                "tract",
+                "--geo-column",
+                "tract",
+                "--out",
+                str(files["output"]),
+                "--format",
+                output_format,
+            ]
+        )
+        == 0
+    )
+    output = capsys.readouterr().out
+    if output_format == "json":
+        areas = json.loads(output)["methodological_diagnostics"]["geographies"]
+        assert areas["B"]["candidate_reuse"]["maximum_copies_of_one_candidate"] == 3
+    else:
+        assert "Household reuse within areas: 3 additional copies" in output
+        assert "3 copies of one candidate in B" in output
+        assert "add distinct households" in output
 
 
 def test_cli_calibrate_linked_format_json(

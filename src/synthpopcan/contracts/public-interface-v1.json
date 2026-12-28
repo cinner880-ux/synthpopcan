@@ -3799,6 +3799,113 @@
       {
         "kind": "command",
         "output_modes": [
+          "summary",
+          "json"
+        ],
+        "parameters": [
+          {
+            "kind": "argument",
+            "multiple": false,
+            "name": "prepared",
+            "nargs": 1,
+            "required": true,
+            "type": {
+              "dir_okay": false,
+              "exists": true,
+              "file_okay": true,
+              "name": "file",
+              "readable": true,
+              "writable": false
+            }
+          },
+          {
+            "count": false,
+            "flag_value": null,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "name": "out",
+            "names": [
+              "--out"
+            ],
+            "nargs": 1,
+            "required": true,
+            "type": {
+              "dir_okay": true,
+              "exists": false,
+              "file_okay": true,
+              "name": "path",
+              "readable": true,
+              "writable": false
+            }
+          },
+          {
+            "count": false,
+            "default": false,
+            "flag_value": true,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "name": "municipal_only",
+            "names": [
+              "--municipal-only"
+            ],
+            "nargs": 1,
+            "required": false,
+            "type": {
+              "name": "boolean"
+            }
+          },
+          {
+            "count": false,
+            "default": 25.0,
+            "flag_value": null,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "name": "seconds",
+            "names": [
+              "--seconds"
+            ],
+            "nargs": 1,
+            "required": false,
+            "type": {
+              "clamp": false,
+              "max": null,
+              "max_open": false,
+              "min": 0,
+              "min_open": true,
+              "name": "float range"
+            }
+          },
+          {
+            "count": false,
+            "default": "summary",
+            "flag_value": null,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "name": "output_format",
+            "names": [
+              "--format"
+            ],
+            "nargs": 1,
+            "required": false,
+            "type": {
+              "case_sensitive": true,
+              "choices": [
+                "summary",
+                "json"
+              ],
+              "name": "choice"
+            }
+          }
+        ],
+        "path": "synthpopcan geo fit-region"
+      },
+      {
+        "kind": "command",
+        "output_modes": [
           "human"
         ],
         "parameters": [

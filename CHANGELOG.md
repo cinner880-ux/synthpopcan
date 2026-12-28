@@ -4,6 +4,13 @@ All notable public changes to SynthPopCan are tracked here.
 
 ## Unreleased
 
+- Use coordinated regional repair by default for prepared municipal pools
+  in `synthpopcan geo fit-region` and `synthpopcan.regional.fit_region`.
+  Report household reuse, retained starts and two-person renter-share errors.
+  The municipal-only comparison remains available.
+- Report repeated candidates within areas during linked calibration and
+  reject malformed training records before building models.
+
 ## 1.2.1 - 2026-11-15
 
 - Exclude local generated images from source distributions.

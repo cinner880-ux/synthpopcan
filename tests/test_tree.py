@@ -150,6 +150,44 @@ def test_tree_training_sample_rejects_missing_columns(tmp_path) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("row", "message"),
+    [
+        ("24,1", "line 3 is missing the field for 'AGEGRP'"),
+        ("24,1,88,extra", "line 3 has more fields than the header"),
+    ],
+)
+def test_tree_training_sample_rejects_malformed_records(tmp_path, row, message) -> None:
+    source = tmp_path / "training.csv"
+    source.write_text(f"PR,GENDER,AGEGRP\n24,2,4\n{row}\n")
+    with pytest.raises(ValueError, match=message):
+        read_tree_training_sample(
+            source,
+            level="person",
+            target_columns=("GENDER", "AGEGRP"),
+            conditioning_columns=("PR",),
+        )
+
+
+def test_cart_preserves_field_specific_missing_codes_and_joint_categories(
+    tmp_path,
+) -> None:
+    source = tmp_path / "training.csv"
+    source.write_text("PR,GENDER,AGEGRP,note\n24,1,8,\n24,8,88,\n")
+    sample = read_tree_training_sample(
+        source,
+        level="person",
+        target_columns=("GENDER", "AGEGRP"),
+        conditioning_columns=("PR",),
+    )
+    assert sample.records[0]["note"] == ""
+    model = train_cart_model(sample, min_samples_leaf=1)
+    assert {(row["GENDER"], row["AGEGRP"]) for row in model.target_classes} == {
+        ("1", "8"),
+        ("8", "88"),
+    }
+
+
 def test_tree_training_sample_rejects_overlapping_roles(tmp_path) -> None:
     source = tmp_path / "derived-person-training.csv"
     source.write_text("geo,age_group,sex\nQC,adult,F\n")

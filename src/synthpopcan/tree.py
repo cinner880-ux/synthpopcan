@@ -47,7 +47,7 @@ from synthpopcan._linked_validation import (
 from synthpopcan._linked_validation import (
     _validation_rows as _validation_rows,
 )
-from synthpopcan.tabular import validate_columns
+from synthpopcan.tabular import training_rows, validate_columns
 
 TreeLevel = Literal["household", "person"]
 _T = TypeVar("_T")
@@ -652,7 +652,7 @@ def read_tree_training_sample(
 
     with path.open(newline="") as handle:
         reader = csv.DictReader(handle)
-        records = tuple(dict(row) for row in reader)
+        records = tuple(training_rows(reader))
         columns = tuple(reader.fieldnames or ())
 
     validate_tree_roles(

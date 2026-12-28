@@ -172,6 +172,7 @@ README:
 | Start a reproducible command-line workflow | [`docs/command-line.md`](https://synthpopcan.readthedocs.io/en/latest/command-line.html) |
 | Use the local browser app | [`docs/web-app.md`](https://synthpopcan.readthedocs.io/en/latest/web-app.html) |
 | Generate with IPF from margin/control tables | [`docs/ipf.md`](https://synthpopcan.readthedocs.io/en/latest/ipf.html), [`docs/controls.md`](https://synthpopcan.readthedocs.io/en/latest/controls.html), [`docs/statcan.md`](https://synthpopcan.readthedocs.io/en/latest/statcan.html) |
+| Fit prepared municipal candidates with regional repair | [Regional fitting](https://synthpopcan.readthedocs.io/en/latest/small-area-reference.html#regional-municipal-fitting) |
 | Assign linked households and people to small areas | [`docs/small-area.md`](https://synthpopcan.readthedocs.io/en/latest/small-area.html) |
 | Fetch verified display-only map boundaries | [`docs/geodata.md`](https://synthpopcan.readthedocs.io/en/latest/geodata.html) |
 | Attach governed external context as a sidecar layer | [`docs/enrichment.md`](https://synthpopcan.readthedocs.io/en/latest/enrichment.html) |

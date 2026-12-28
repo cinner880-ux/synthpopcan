@@ -409,6 +409,27 @@ Neither method removes the need for validation.
 The default `conditional-frequency` method remains available in the base
 installation.
 
+#### Missing fields and category codes
+
+Flat training and StatCan seed readers check CSV records against the header
+before selecting columns. A
+short row or an extra field produces an error with the CSV line number.
+An explicit empty cell remains an empty string. Decide how to handle
+unavailable values in the training view using the field and vintage
+dictionary. For example, in the 2021 hierarchical PUMF, `AGEGRP=8`
+means age 40–44, `AGEGRP=88` means unavailable and `GENDER=8` means
+unavailable. A global rule dropping every 8 would discard valid ages.
+
+CART treats a combination of target values as one categorical outcome.
+This preserves relationships between fields in a person draw. The
+linked generator draws successive members independently given the
+household conditions. It does not automatically reproduce household-wide
+patterns of missingness, ages or family relationships. Check the share of
+complete households by size before removing incomplete records. Compare
+age composition within sizes and reuse across areas after calibration.
+The [Québec pilot](records/mother-tongue-source-review-2026-11-22.md)
+illustrates these checks.
+
 ### `models build train-linked`
 
 Trains household and person models from mixed hierarchical microdata.

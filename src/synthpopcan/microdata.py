@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from synthpopcan.tabular import validate_columns
+from synthpopcan.tabular import training_rows, validate_columns
 
 SeedLevel = Literal["household", "person"]
 
@@ -319,7 +319,7 @@ def read_fixture_seed_sample(
 
     with path.open(newline="") as handle:
         reader = csv.DictReader(handle)
-        records = tuple(dict(row) for row in reader)
+        records = tuple(training_rows(reader))
         columns = tuple(reader.fieldnames or ())
 
     validate_columns(
@@ -361,7 +361,7 @@ def inspect_statcan_microdata(path: Path, *, source_format: str) -> dict[str, An
         reader = csv.DictReader(handle)
         columns = tuple(reader.fieldnames or ())
         validate_columns(columns, required=required)
-        for row in reader:
+        for row in training_rows(reader):
             records += 1
             record_id = row.get(record_id_column, "")
             if record_id:
@@ -487,7 +487,7 @@ def read_statcan_hierarchical_seed_sample(
             )
         records = tuple(
             {column: row.get(column, "") for column in retained_columns}
-            for row in reader
+            for row in training_rows(reader)
         )
 
     household_ids = [record["HH_ID"] for record in records if record.get("HH_ID")]
@@ -598,7 +598,7 @@ def read_statcan_individual_seed_sample(
             )
         records = tuple(
             {column: row.get(column, "") for column in retained_columns}
-            for row in reader
+            for row in training_rows(reader)
         )
 
     record_ids = [record["PPSORT"] for record in records if record.get("PPSORT")]

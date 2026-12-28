@@ -2,12 +2,11 @@
 
 Status: conditional research; bounded `0.9.0` tranche completed\
 Created: 2026-08-02\
-Last updated: 2026-08-28\
+Last updated: 2026-12-27\
 Target: bounded oracle, integerization, validation, and Canadian comparison for
 `0.9.0`; deeper ensembles and attack infrastructure after `1.0.0`\
-Next action: when a study requires quantified uncertainty, design one explicit
-candidate-pool or control-uncertainty ensemble without silently changing the
-retained production backend\
+Next action: inventory coverage for the linked population audit alongside
+the regional pilot. Retain the production backend during evaluation.\
 Roadmap: [PLANS.md](../PLANS.md) | [Plan index](README.md)
 
 ## Activation Rule
@@ -286,6 +285,45 @@ Acceptance: validation recomputes from emitted artifacts or pinned held-out
 data; controlled and uncontrolled fields are labelled separately; linked
 household metrics cannot be reduced to independent person rows; and reports
 remain readable to a researcher who does not know the implementation.
+
+### Linked population audit
+
+The Québec pilot found that matching the controls can still leave implausible
+households and large local errors. Start a coverage register with the
+[regional pilot](2026-08-01-expanded-small-area-controls.md#next-regional-pilot).
+Use it to choose the next independent tests before changing the generator.
+
+- **Account for every field.** Reconcile the model schemas, generated columns,
+  derived fields and final exports for both 2016 and 2021. For each household
+  and person variable record its universe, coding, units, missing and
+  inapplicable states, source, usable geography and whether it was fitted,
+  independently checked or still lacks evidence. Include variables untouched
+  by calibration. Flag additions and omissions when schemas change.
+- **Review relationships.** Check linkage, household size, rooms, bedrooms,
+  suitability, dwelling type, age, gender, partnership, education, labour,
+  work activity, income, tenure, shelter costs, dwelling value, migration,
+  citizenship, population group and language together where relevant. Include
+  comparisons between members and across household and person records.
+  Separate impossible combinations from unusual observations and relationships
+  that require unavailable family roles.
+- **Look for missed problems.** Screen marginal distributions, missingness,
+  tails, rare categories and changes in associations across all supported
+  fields. Investigate unexpected shifts on fresh held-out households or
+  independent local tables. Split by whole household, respect survey weights,
+  and record sparse or suppressed comparisons as unassessable. Confirm
+  exploratory findings on new sites before using them to tune a model.
+- **Locate the first divergence.** Compare source and held-out data, generated
+  candidates, filtered pools, fractional weights, integer selections, swaps
+  and exported records. Break out local and regional results by vintage,
+  subgroup, seed and reconciliation method. Track exclusions, effective
+  sample size and repeated IDs and profiles alongside fit.
+
+The discovery deliverable is a field and relationship register with a named
+benchmark, tolerance, observed error and disposition for each check. Record
+unmeasured cases with a reason and next step. Prioritize reproducible defects,
+add regression cases for confirmed failures and retest unaffected measures
+under the same safeguards. Keep the register and replay instructions with
+the evidence. Any production change follows the activation rule above.
 
 ## Phase 5 — External Canadian And Software Benchmarks
 

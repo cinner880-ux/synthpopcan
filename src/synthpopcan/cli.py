@@ -47,6 +47,7 @@ from synthpopcan.cli_output import (
     write_report,
     write_wds_search_results,
 )
+from synthpopcan.cli_regional import fit_region_command
 from synthpopcan.cli_tree import (
     generate_model_population_command,
     inspect_linked_tree_package_command,
@@ -126,6 +127,7 @@ cli.add_command(microdata_group)
 cli.add_command(ipf_group)
 for preparation_command in GEO_PREPARATION_COMMANDS:
     small_area_group.add_command(preparation_command)
+small_area_group.add_command(fit_region_command)
 cli.add_command(small_area_group)
 cli.add_command(enrich_group)
 cli.add_command(bundle_group)

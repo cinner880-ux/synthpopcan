@@ -944,10 +944,35 @@ def _print_observed_zero_policy(summary):
         )
 
 
+def _print_candidate_reuse(profile: object) -> None:
+    if not isinstance(profile, dict):
+        return
+    areas = profile.get("geographies", {})
+    peak = extra = 0
+    peak_area = ""
+    for area, diagnostics in areas.items():
+        reuse = diagnostics.get("candidate_reuse", {})
+        extra += reuse.get("additional_copies_from_reuse", 0)
+        copies = reuse.get("maximum_copies_of_one_candidate", 0)
+        if copies > peak:
+            peak, peak_area = copies, area
+    if peak > 1:
+        click.echo(
+            f"Household reuse within areas: {extra:,} additional "
+            f"{'copy' if extra == 1 else 'copies'}. "
+            f"Peak: {peak:,} copies of one candidate in {peak_area}."
+        )
+        click.echo(
+            "Review candidate_reuse in report.json. To reduce repetition, "
+            "add distinct households that meet the local controls and refit."
+        )
+
+
 def _print_calibrate_linked_diagnostics(summary: dict[str, object]) -> None:
     report_summary = summary.get("summary", {})
     if not isinstance(report_summary, dict):
         return
+    _print_candidate_reuse(summary.get("methodological_diagnostics"))
     non_converged_count = int(report_summary.get("non_converged_count", 0) or 0)
     if non_converged_count:
         noun = "geography" if non_converged_count == 1 else "geographies"

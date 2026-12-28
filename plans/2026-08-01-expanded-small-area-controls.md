@@ -2,10 +2,10 @@
 
 Status: active maintenance; `1.1.0` broad and `1.2.0` conditional controls released\
 Created: 2026-08-01\
-Last updated: 2026-11-21\
+Last updated: 2026-12-27\
 Target: preserve released packs; evaluate evidence-qualified later control families\
-Next action: investigate directly sourced private-household mother-tongue
-controls and verify the candidate PUMF crosswalk before building a pack\
+Next action: [test additional regions](#next-regional-pilot) before further
+Québec tuning. Continue seeking CO-2613 guidance and independent local evidence.\
 Roadmap: [PLANS.md](../PLANS.md) | [Plan index](README.md)
 
 Release sequencing and confidence are defined in the
@@ -1344,9 +1344,288 @@ identifies an excluding-institutional versus private-household universe
 mismatch in the tract Profile. It records broad characteristic IDs, overlapping
 language components, the 2021 classification change, and suppression and
 rounding boundaries. The directly sourced private-household candidates do not
-yet establish a suitable tract, DA or ADA pack. Verify alternative source
-coverage and model coding before implementation; do not silently scale the
-Profile to private-household totals.
+yet establish a suitable tract, DA or ADA pack. The 2016 Cramahe pilot with
+98-400-X2016352 matched all four English/French groups under broad controls.
+With the four conditional margins added, the absolute group errors summed
+to four. The recovered 2021 hierarchical v2 CSV and SPSS hashes matched.
+The long-form definition and all 1,162 complete Québec CSD comparisons
+support CO-2613 for research. The expanded comparison retained
+51 of 114 screened Québec CSDs, including 16 with published zeros. Both
+adjustments converged fractionally in all paired fits. Broad controls alone
+were infeasible in 62 other cases. Clarendon failed only with mother tongue.
+Adding intact Québec households restored both Clarendon fits without
+changing targets. Targeted enrichment still repeated one candidate 37 or
+38 times among 615 households. An experimental eight-copy limit matched
+all adjusted cells for both methods while keeping four adult distributions
+within one percentage point of their swap baselines. Across the original 51 CSDs, both methods matched
+every adjusted cell with area-specific limits. Eight copies sufficed in
+24 CSDs and the remaining 27 required 9 to 36. Adding 28 intact large households
+brought all 54 difficult fits within eight copies per area. One candidate
+was still selected 105 times across CSDs. The 102-case bounded search
+added 90.67 seconds versus 3.68 seconds for the swap replay. Redrawing ineligible person
+records in synthetic large households and coordinating selection across
+51 CSDs brought regional peaks to eight for both adjustments. Age-aware redraws
+improved large-household composition without losing exact adjusted fit.
+Drawing joint age and partnership templates improved composition in all
+51 CSDs but increased cross-area reuse and repeated adult profiles. Distinct
+adult draws removed about three quarters of within-household repeats
+while preserving exact bounded fit. An adjacent-size fallback eliminated
+the remaining within-household adult repeats while preserving adjusted fit.
+Three borrowing seeds and two CSD orders confirmed exact bounded fit
+and eliminated repeated adult profiles. Cross-area reuse moved in both
+directions. Retain the original order for fewer within-area copies. Keep
+borrowing experimental. Across three independent population seeds and both
+reconciliations, conditioning on education and income reduced drift but
+concentrated donor use and raised the Woman+ share among replacements.
+Weaker penalties restored some donor diversity. A 25% ceiling increased
+degree drift. Restoring the degree threshold penalty with weaker
+credential and income weights reduced degree drift across six paired fits.
+Whole-household holdouts improved hidden-member degree prediction but
+showed too few households containing both gender categories and too few
+with multiple degree holders at sizes five and six. Joint sampling improved household composition in five-fold validation.
+Repeated-profile conditioning improved masked degree prediction. Pooled
+single-adult templates restored rare support. Soft income objectives reduced
+drift but selected fewer seven-person owners. Matching the respondent
+mix explained much of the individual degree gap. Detailed attainment
+remains uncertain, particularly at size seven. Regional selection kept degree
+shares and seven-person counts close to fractional fits but increased
+cross-area reuse. Small-household exchanges reduced reuse by 26% while
+preserving regional gains. A five-seed, three-order
+comparison bounded local housing and income shifts while retaining 46%
+of the reuse reduction. Revised search returned 80 changed proposals versus 49,
+with 228 cases still unchanged. Joint selection removed order sensitivity for
+the fixed options. Profiled fresh options for both adjustments on the
+original 51 and 43 additional Québec CSDs with seed 4101. A shared search
+budget cut solver time but lost some distinct households on the original
+sample. Retain separate searches as the quality comparison. Across seeds 4101
+and 4102, the adaptive second pass saved 16.5% of preliminary time after
+one fallback, with 339 more cross-area uses. Keep it opt-in pending
+independent concentration ceilings and broader testing. A subsequent
+timed batch took 27:53 with adaptive recovery and 26:41 with both full
+passes. Retain both full passes. Trying two routine bounded fits plus
+targeted alternatives took 23:22 and reduced cross-area reuse by 7.6%.
+All exchange limits held, but direct differences between final outputs
+exceeded at least one such tolerance in 238 of 376 cases. Repeat with
+fixed alternatives to separate solver variation from fit selection.
+The subsequent 16:12 continuous pilot used a linear relaxation to
+screen smaller integer fits and shorter paired searches with recovery.
+The earlier stages summed to 22:10. All limits held, but cross-area
+reuse rose for the original 51 and fell for the additional 43. On identical
+integer fits the shorter strategy saved 84 seconds with 37 more
+cross-area uses across eight populations. Trying up to two people
+first in five priority areas for large concentration gaps reduced
+joint time from 89 to 72 seconds. Matching control-equivalent households
+then reduced housing drift without increasing any local measure or
+changing ID reuse. Retain standard recovery by default. On seeds 4201 and 4202,
+the optimized path saved 9.0% but increased cross-area uses by 0.64%.
+Held-out 2021 Profile comparisons across the same 94 CSDs found
+large income and dwelling-value bias before exchanges. Renter errors
+increased under both methods. Matching donors by Montréal CMA versus other
+Québec improved all four dollar measures in diagnostic draws.
+Changes in the owner share of recipients explained 79% of the fitted
+income rise. Keep tenure controls. The optional final tenure guard
+reduced renter drift but most additional renter error appeared during
+bounded integer fitting. Two fresh seeds on 19 new municipalities and seven Montréal
+comparisons reduced monetary errors with regional draws. Separate owner
+and renter limits kept all 204 nonempty groups within $10 of monthly
+fractional means, though new-site renter error rose from $191 to $202
+with the limits. Clarendon still failed bounded feasibility. Keep the
+pilot offline. A further 39-CSD comparison with seeds 4401 and 4402
+found that division and size peers improved all four monetary measures
+overall, but renter error increased in the mixed-language cohort.
+Degree shares were 10.50 points high. Shared geography improved regional education shares in diagnostic trees.
+Only three municipalities passed the full source checks for any extra
+15+ margins. Exact bounded selection matched their adjusted counts.
+The offline pilot now uses shared regional trees, draws whole
+adult pairs and checks composition after selection. Prefer fine age
+matching to reduce large within-pair age gaps. Screening linked candidates
+for bedroom capacity and sharing before refitting removed all 345
+detectable shortfalls per run on average. All 156 bounded fits for this
+screen met adjusted counts and retained cost and composition safeguards.
+Extra cross-area uses rose 7.3%. Adding a second independent draw of
+compatible, distinct candidates per seed then reduced those uses by
+93.5% across the four runs. All adjusted targets and safeguards passed.
+Joint language generation with whole person records lifted within-home
+agreement from 63.34% to 81.74% and retained all 156 adjusted fits.
+Cross-area uses fell from 382 to 134 but within-area repeats rose from
+30 to 65. Selection raised detached English-without-French agreement
+above the regional comparison. Test weaker association for this category,
+check local evidence, review support for neither English nor French and
+track five-plus size shifts. Keep regional observations separate from
+municipal controls. Keep reverse suitability flags for review
+given the missing family links. Keep relationship fields
+distinct from age and marital-status proxies. Rental peers still underpredict costs in the mixed
+group. Seek independent rental evidence and new mixed-language sites.
+Keep seven-pattern controls deferred and do not silently
+scale the Profile.
+
+### Next regional pilot
+
+The [first regional comparison](../docs/records/mother-tongue-source-review-2026-11-22.md)
+covered 28 New Brunswick, 21 Ontario and 21 Québec census subdivisions
+(CSDs) with broad controls. The separate Profile sensitivity test covered
+19, 18 and 21 respectively. Both seeds and adjustments passed the fit
+checks after retries. Joint generation improved overall household language
+agreement. Cross-area reuse varied by region. Retain the original 39 Québec
+sites as a separate comparison.
+
+The follow-up separated the seven-or-more source category from exact
+synthetic sizes and restored incomplete-age households to the descriptive
+size benchmark. Balancing renter references corrected Ontario's integer
+drift. Reopening unused candidates eliminated cross-area ID reuse for the
+New Brunswick and Québec language tests. All remaining Ontario joint
+language repeats across areas involved six- or seven-person homes.
+
+The [New Brunswick donor study](../docs/records/mother-tongue-source-review-2026-11-22.md#new-brunswick-large-household-donor-study)
+recovered seven-person renter candidates and removed the forced French
+response among seven-person owners. Keep this variant experimental. One
+adult configuration accounts for every seven-person renter selected in
+the joint tests. Six-person renters also depend heavily on two adult
+profiles. The within-fit cost limits passed even where the fractional
+rent estimate moved away from the withheld municipal figure.
+
+The [expanded renter comparison](../docs/records/mother-tongue-source-review-2026-11-22.md#large-renter-households-language-support-and-monthly-costs)
+tested the other two supported seven-person compositions, tracked whole
+rosters separately from IDs and protected zero-cost status during matching.
+The second selection used aggregate under-15 evidence and fitted renter
+references. All adjusted cells still matched. Elgin improved, but renter
+error elsewhere and income error increased. Keep this variant offline.
+
+The [six-person comparison](../docs/records/mother-tongue-source-review-2026-11-22.md#six-person-owner-composition-and-detached-rental-costs)
+recovered nine New Brunswick owner layouts and ten eligible detached
+rental profiles. All three regions retained exact adjusted controls.
+The owner child-count distribution and renter cost error improved,
+including outside Elgin. Fewer six-person renters, increased reuse of
+profiles excluding amounts and worse dwelling-value error keep both
+variants offline.
+
+The [child allocation comparison](../docs/records/mother-tongue-source-review-2026-11-22.md#allocating-children-across-sizes-and-tenures)
+traced the largest shifts to bounded selection. Paired whole-household
+exchanges reduced conditional allocation error by 11.5% across 744
+municipal fits under the existing safeguards. Agreement with held-out
+homes improved in Québec, changed little in Ontario and worsened in New
+Brunswick. A regional training check reduced that regression and the
+local gains. Keep both variants offline.
+
+The [joint bounded fit](../docs/records/mother-tongue-source-review-2026-11-22.md#joint-household-composition-during-integerization)
+tested local size, tenure and child-count preferences in a restricted
+integer search. All 744 fits retained the safeguards and adjusted
+controls. Conditional child allocation error fell 4.48%. Fresh regional
+child estimates improved on average, most consistently in Québec.
+Municipal size-by-tenure agreement hardly changed. Keep this offline.
+
+The [two-person study](../docs/records/mother-tongue-source-review-2026-11-22.md#two-person-tenure-shortlists-and-integerization)
+improved the shortlist mix in 632 of 744 fits. Both shortlists gave the
+same primary validation scores after restricted integer optimization.
+Only 5 of 70 municipalities could retain both published two-person
+counts alongside the current size and tenure margins. Keep the table
+for evaluation and the selection changes offline.
+
+The [initial renter-share preference](../docs/records/mother-tongue-source-review-2026-11-22.md#soft-two-person-renter-share-during-initial-integerization)
+improved agreement with the fitted share in 243 of 260 paired fits,
+including 27 of 28 for seven additional municipalities. All adjusted
+controls remained exact. Detached housing and bedroom estimates for
+two-person renters worsened in the additional sample. Keep this offline.
+
+The [protected renter-share study](../docs/records/mother-tongue-source-review-2026-11-22.md#protected-two-person-renter-preferences)
+retained all 256 previously represented two-person rental groups.
+Reducing the penalty at small and zero counts consistently worsened
+share agreement without a consistent gain on separate outcomes. Keep
+the protected uniform penalty as an offline comparison.
+
+The [integer bounds and owner cost study](../docs/records/mother-tongue-source-review-2026-11-22.md#integer-count-bounds-and-two-person-owner-costs)
+retained all occupied two-person tenure groups within $10 of baseline
+and improved renter shares in 236 of 300 fits. Ten Québec sites were
+new to tenure validation. Small rental groups still showed worse
+housing estimates there.
+
+The [all-size cost study](../docs/records/mother-tongue-source-review-2026-11-22.md#amaranth-timeouts-and-shelter-costs-at-every-size)
+found feasible choices at the closest whole rental count in all
+four Amaranth cases. One required a separate diagnostic search.
+An equivalent rental-count variable helped on the earlier model
+but still timed out with the extra cost limits. Keep the all-size
+rules experimental.
+
+The [regional reuse and recovery study](../docs/records/mother-tongue-source-review-2026-11-22.md#regional-reuse-and-recovery-from-feasible-households)
+tested recovery from verified feasible selections, a charge for
+future baseline reservations and substitutions after actual reuse.
+Most reservations did not predict a repeat. The
+[shared-pool comparison](../docs/records/mother-tongue-source-review-2026-11-22.md#recovery-and-actual-reuse-across-shared-candidate-pools)
+then isolated recovery, coordinated all cohorts sharing a candidate
+draw and targeted actual overlaps. Retain all hard reservations.
+Measure repeats across the whole draw. The
+[Cramahe recovery and processing order comparison](../docs/records/mother-tongue-source-review-2026-11-22.md#endpoint-recovery-and-geographic-processing-order)
+recovered five of eight exhausted fits under their original histories.
+The 900 decisions across three orders improved aggregate reuse, with
+gains confined to Ontario by region and to even reconciliation by method.
+Reversing the order reduced cross-area use most but increased local
+copies. Keep the approach experimental.
+
+The [common municipal search comparison](../docs/records/mother-tongue-source-review-2026-11-22.md#one-municipal-search-policy)
+separates the fixed safeguards from optional preferences. It uses a
+support rule shared across provinces and at most two integer calls on
+one shortlist. Retain the simpler model interface and explicit trial
+outcomes. Keep the old schedules for evidence replay and the stronger
+comparison. The shorter search alone remains a comparison option.
+
+The [regional repair study](../docs/records/mother-tongue-source-review-2026-11-22.md#coordinated-regional-repair-of-retained-starts)
+improved 88 of the 114 retained starts. Across all 36 draws it reduced
+extra municipal uses to 2,849 from 8,156 under the common search and
+4,595 under the earlier search. The common search plus regional
+repair is now the default for [prepared municipal pools](../docs/small-area-reference.md#regional-municipal-fitting)
+in Python and the CLI. The earlier search still had
+lower mean two-person renter-share error (1.995 versus 2.159 percentage
+points) and fewer repeats in 14 draws. Preserve the hard checks.
+Report adjusted control residuals and raw source differences separately
+from mean errors on preferences and external comparisons. Include the
+denominators, upper tail and largest local misses for each study.
+
+Validate on a genuinely unseen eligible panel before extending to other inputs.
+Compare a single processing order with sharing alternatives across
+orders, and measure the full cost from identical inputs. Check the
+remaining time limits and two-person rental housing discrepancies
+without introducing municipality-specific retries. The three
+supplemental Québec sites had earlier exposure and the 23 unused sites
+failed the current feasibility checks.
+
+Reserve further validation sites before tuning. Recover missing
+training-supported large-renter combinations where possible. Check older single-owner
+reuse, zero-cost status during legacy Ontario pricing and large renter
+language support in both comparison regions. Seek comparable municipal
+private-household language sources.
+
+1. **Select sites before fitting.** Extend the 2021 New Brunswick and
+   Ontario study beyond the initial 85–2,215 household range. Include
+   bilingual, predominantly English and multilingual communities and larger
+   urban centres. Then add
+   a Prairie and a Pacific comparison. Record screened, eligible and excluded
+   sites by region, including suppression, source gaps and infeasibility.
+   Identify remaining coverage gaps for Atlantic Canada and the North.
+1. **Check transferability.** Verify private-household universes, language
+   crosswalks, rounding and small-count evidence for each region. Review
+   province-specific model support, donor pools, geography codes and economic
+   peers. Exclude the evaluation municipality from peer estimates. Keep
+   independent benchmarks out of fitting and tuning. Where only broad
+   controls qualify, report that comparison separately.
+1. **Run paired comparisons.** Compare the replenished bedroom-compatible
+   baseline with joint language generation using seeds 4401 and 4402 and
+   both proportional and even reconciliation. Preserve the same feasibility,
+   support, bedroom, composition, tenure-specific cost and reuse limits.
+   Report fractional convergence, realized residuals against published and
+   adjusted targets, donor concentration, within-area repeats and cross-area
+   reuse. Check uncontrolled fields and within-household agreement against
+   independent evidence, especially in small language groups and households
+   with five or more people.
+1. **Decide by region.** Record a comparison by municipality, region,
+   seed and method, including failures, worst local shifts and evidence gaps.
+   Identify which findings transfer, which need investigation and which
+   cannot be evaluated. Repeat for 2016 where compatible sources and models
+   exist. Keep changes experimental pending that review.
+
+Use the [linked population audit](2026-08-02-methodological-validation-and-uncertainty.md#linked-population-audit)
+to track fields and relationships beyond those examined in the Québec pilot.
+
+### Further source screens
 
 Priority screens include:
 

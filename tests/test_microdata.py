@@ -1650,3 +1650,11 @@ def test_resolve_tree_column_block_pair_raises_on_all_person_with_no_blocks() ->
                 household_block="all",
                 person_block="all",
             )
+
+
+@pytest.mark.parametrize("ending", ["", ",88,extra"])
+def test_hierarchical_reader_checks_shape_before_projection(tmp_path, ending):
+    source = tmp_path / "people.csv"
+    source.write_text(f"HH_ID,EF_ID,CF_ID,PP_ID,WEIGHT,AGEGRP\n1,1,1,1,10{ending}\n")
+    with pytest.raises(ValueError, match="CSV line 2"):
+        read_statcan_2016_hierarchical_seed_sample(source, columns=("PP_ID",))

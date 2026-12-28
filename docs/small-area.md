@@ -14,6 +14,7 @@ compatible universe, vintage, or model field.
 | Run the guided command-line sequence | [Command-Line Getting Started](command-line.md) and `synthpopcan guide small-area` |
 | Follow the complete Québec example | [Quebec 2021 Case Study](case-study-quebec-2021.md) |
 | Inspect which controls are currently supported | [Small-Area Control Coverage](small-area-control-coverage.md) |
+| Fit a prepared shared municipal pool with regional repair | [Regional municipal fitting](small-area-reference.md#regional-municipal-fitting) |
 | Use control packs, national execution, mapping, or every `geo` command | [Execution and Command Reference](small-area-reference.md) |
 | Call the maintained Python API | [Beginner API](library-getting-started.md) or [advanced small-area recipes](library-recipes.md#small-area-synthesis) |
 

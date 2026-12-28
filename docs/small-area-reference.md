@@ -1031,6 +1031,171 @@ Important options:
 - `--average-persons-per-household`: person-row estimate used for planning.
 - `--format summary|json`: readable summary or machine-readable estimate.
 
+### Regional municipal fitting
+
+Use `geo fit-region` for **prepared 2021 municipal inputs** when several
+municipalities draw from the same candidate households. The command runs
+the common municipal integer fit followed by coordinated regional repair by
+default. Install the performance extra for SciPy. Use a new output directory.
+
+```bash
+python -m pip install 'synthpopcan[performance]'
+synthpopcan geo fit-region prepared.npz --out runs/regional
+synthpopcan geo fit-region prepared.npz --out runs/municipal --municipal-only
+```
+
+Use `--municipal-only` to skip repair for a comparison run. Each
+integer solve has a 25-second budget. Set `--seconds` to change that
+per-call limit. Time limits can change the households selected and the
+choices available to later municipalities. Use `--format json` to print
+the report as JSON.
+
+This step begins **after** candidate generation, fractional fitting and
+preparation of feasible whole-household starts. Ordinary normalized CSV
+controls lack the starts, composition references and cost arrays. Those
+workflows, including `geo calibrate`, `geo synthesize` and the web client,
+retain their existing midpoint and optional swap behaviour. The four
+language rows require a separately justified reconciliation. Supplying
+them here does not establish an official municipal language distribution.
+
+#### Preparing an input
+
+Store one ordered region in a NumPy `.npz` file with the following named
+arrays. Use common candidate columns throughout. In the table, M counts
+municipalities, N counts candidates and A counts protected adult
+composition categories. Each shape includes its leading municipality
+dimension. Use fixed-width Unicode identifiers and numeric arrays.
+Object arrays, pickles, missing fields and duplicate IDs are rejected.
+
+| Array | Shape | Meaning |
+| --- | --- | --- |
+| `municipalities`, `candidate_ids` | M and N | Unique nonempty strings in processing and candidate order |
+| `cells`, `targets` | M × 54 × N and M × 54 | Same household contributions for each municipality and each area's adjusted integer targets |
+| `weights` | M × N | Nonnegative fractional weights in household units |
+| `baseline` | M × N | Feasible integer counts satisfying all adjusted controls and protections |
+| `adult_reference`, `adults` | M × N and M × A × N | Integer reference multiplicities and adult category counts per household. The pilot uses 18 rows covering marital status, education, labour force and work activity |
+| `shelter` | M × N | Monthly shelter cost for each candidate in the destination municipality, in dollars |
+| `seven_owners`, `seven_renters` | M each | Protected integer numbers of seven-person owner and renter households |
+| `moments` | M × 4 × N | Centred adult income in $100,000 units and centred income completeness for seven-person owners, seven-person owner indicator and single-adult six- or seven-person owner indicator |
+| `degree`, `degree_targets` | M × 3 × N and M × 3 | Counts of degree holders in five-, six- and seven-person owner households and their reference totals |
+| `child_shares` | M × 7 × 7 | Reference proportions by size one through seven and zero through six children under 15 |
+| `penalty` | M × N | Nonnegative selection costs for disfavoured household profiles |
+| `two_person_tenure` | M × 2 | Published integer owner and renter counts among two-person households. Include government and band housing with renters. Require a positive combined reference count |
+| `veto`, `protected` | M × N each | Common Boolean exclusion mask and nonnegative integer extra shortlist inclusions. Inclusions remain subject to eligibility and capacity |
+
+Use the following zero-based rows for each candidate. Record one
+indicator per household margin, then count every linked person once
+per person margin. The size category five includes larger households.
+Represent the top-coded roster with at most seven people.
+
+| Rows | Categories in order |
+| --- | --- |
+| 0–4 | Household size 1, 2, 3, 4, 5 or more |
+| 5–6 | Owner, renter |
+| 7–9 | Single detached, apartment, other |
+| 10–11 | Condominium codes 1, 0 |
+| 12–16 | Bedrooms 0, 1, 2, 3, 4 or more |
+| 17–21 | Rooms 1–4, 5, 6, 7, 8 or more |
+| 22–23 | Housing suitability codes 1, 0 |
+| 24–31 | Construction through 1960, 1961–1980, 1981–1990, 1991–2000, 2001–2005, 2006–2010, 2011–2015, 2016–2021 |
+| 32–33 | Regular or minor repairs, major repairs |
+| 34–39 | Ages 0–14, 15–64, 65 and over, each in gender code order 2, 1 |
+| 40–41 | Canadian, non-Canadian |
+| 42–44 | Non-immigrant, immigrant, non-permanent resident |
+| 45–47 | First, second, third or later generation |
+| 48–49 | Visible minority, other |
+| 50–53 | Mother-tongue flags for English only, French only, both, neither |
+
+The Python equivalent is `synthpopcan.regional.fit_region(inputs)`.
+Each entry maps a municipality ID to a `RegionalInput` holding the
+`Municipality`, veto mask and protected shortlist counts. Use mapping
+insertion order for the traversal. Pass `repair=False` for municipal
+fitting alone. For example, this small synthetic case creates the same
+inputs for both entry points. Save and run it before the shell commands
+above if you want to try the file format without source microdata.
+
+```python
+import numpy as np
+from synthpopcan.regional import Municipality, RegionalInput, fit_region
+
+cells = np.zeros((54, 4), dtype=int)
+cells[[1, 7, 11, 14, 17, 22, 24, 32]] = 1
+cells[5, :2] = cells[6, 2:] = 1
+cells[[36, 40, 42, 47, 49, 50]] = 2
+start = np.array([1, 0, 1, 0])
+fields = dict(
+    cells=cells,
+    targets=cells @ start,
+    weights=np.full(4, 0.5),
+    baseline=start,
+    adult_reference=start,
+    adults=cells[36:40],
+    shelter=np.array([800, 800, 900, 900]),
+    seven_owners=0,
+    seven_renters=0,
+    moments=np.zeros((4, 4)),
+    degree=np.zeros((3, 4)),
+    degree_targets=np.zeros(3),
+    child_shares=np.eye(7)[:, [0] * 7].T,
+    penalty=10 * start,
+    two_person_tenure=(1, 1),
+)
+veto = np.zeros(4, dtype=bool)
+item = RegionalInput(site=Municipality(**fields), veto=veto, protected=start)
+inputs = {"West": item, "East": item}
+result = fit_region(inputs)
+print(result.report["usage"], result.report["renter_error_pp"])
+
+arrays = dict(fields, veto=veto, protected=start)
+np.savez_compressed(
+    "prepared.npz",
+    municipalities=list(inputs),
+    candidate_ids=["a", "b", "c", "d"],
+    **{name: np.stack([value, value]) for name, value in arrays.items()},
+)
+```
+
+#### Checking selection and errors
+
+- `placements.csv` gives the municipality, candidate ID and positive
+  number of copies. `result.counts` gives the corresponding dense arrays.
+  Carry all linked people with each selected household and assign unique
+  synthetic IDs when expanding copies.
+- `report.json` records the order, outcomes, matched control count, reuse
+  before and after repair and individual absolute renter-share errors.
+  `preparation.json` records the invocation and file digests.
+- `renter_error_pp` gives the number of comparable municipalities,
+  mean, median, 95th percentile and maximum absolute error in percentage
+  points. Each comparable municipality has equal weight. A municipality
+  with no fitted two-person households has a null error. A published
+  renter count of zero remains a valid comparison. Whole households
+  and required controls can prevent an exact match to this preference.
+  Inspect large misses individually. All 54 adjusted cells, including
+  required zeros, must match exactly.
+- A retained start is a verified feasible allocation. Check each area's
+  initial outcome and repair attempts for time limits or lack of
+  improvement. A proposed change can also fail regional checks.
+  Try a longer per-call budget or improve the candidate pool if many
+  starts remain.
+
+The initial pass protects earlier choices and later starts under an
+eight-copy limit. Repair revisits retained starts using the actual
+allocations in the rest of the draw. It evaluates up to eight such
+municipalities together, rechecks the entire traversal, and accepts
+only combinations that improve the aggregate score. Local reuse and
+renter-share error cannot rise in any municipality. Regional extra
+uses, local copies, peak and sum of squared uses cannot increase.
+Accepted changes stay fixed. Remaining cases get another attempt
+only after a neighbour changes. A single municipality needs no
+regional pass.
+
+The [regional study](records/mother-tongue-source-review-2026-11-22.md#coordinated-regional-repair-of-retained-starts)
+also compared alternatives from three separate processing orders
+and applied subsequent guarded substitutions before exporting linked
+populations. This command processes one order and ends at whole-household
+selection. Compare its reuse counts with the study's pre-substitution
+stage. Further validation on new municipalities remains planned.
+
 ### `geo calibrate`
 
 Calibrates an existing linked household/person population directory to household
@@ -1158,6 +1323,20 @@ fitted weights. It minimizes the sum of squared control-cell residuals, so
 individual cells can trade off against one another. Check the realized
 residuals and fractional convergence separately. The default is
 `--integerization midpoint`.
+
+When a candidate household is selected more than once in the same area,
+the CLI summary reports the number of copies beyond the first within each
+area, summed across areas. It also identifies an area with the highest copy
+count for one candidate. Selecting a household once in each of two areas
+does not add to this count. The peak describes the realized population.
+It does not establish a minimum required by the controls.
+
+In `report.json`, inspect `methodological_diagnostics.geographies` for each
+area's `candidate_reuse` and fractional `weight_concentration`. Use
+`--include-weights` to identify frequently selected households. If the
+same large households recur, check how many distinct large households
+satisfy the zero controls. Try expanding that part of the linked candidate
+pool, then compare both reuse and realized residuals after refitting.
 
 The Python `calibrate_small_area` entry point accepts the same conditional
 pack identifiers and source paths, as well as `integerization`, `joint_solver`,

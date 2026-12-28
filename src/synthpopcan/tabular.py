@@ -6,6 +6,9 @@ them without creating an import cycle.
 
 from __future__ import annotations
 
+import csv
+from collections.abc import Iterator
+
 __all__ = ["format_csv_number", "validate_columns"]
 
 
@@ -31,3 +34,21 @@ def validate_columns(columns: tuple[str, ...], *, required: tuple[str, ...]) -> 
     missing = [column for column in required if column not in columns]
     if missing:
         raise ValueError(f"missing required columns: {', '.join(missing)}")
+
+
+def training_rows(reader: csv.DictReader[str]) -> Iterator[dict[str, str]]:
+    """Keep explicit category values and reject structurally incomplete records."""
+    for row in reader:
+        if None in row:
+            raise ValueError(
+                f"Training CSV line {reader.line_num} has more fields than the header. "
+                "Check the delimiter and quote fields containing commas."
+            )
+        for column, value in row.items():
+            if value is None:
+                raise ValueError(
+                    f"Training CSV line {reader.line_num} is missing the field "
+                    f"for {column!r}. Check the row length and supply the "
+                    "source-defined missing value if the field is unavailable."
+                )
+        yield row

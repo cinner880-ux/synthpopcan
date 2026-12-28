@@ -1,0 +1,216 @@
+"""Prepared regional fits preserve candidate labels and publish only checked counts."""
+
+import csv
+import hashlib
+import json
+from types import SimpleNamespace
+from zipfile import ZipFile
+
+import numpy as np
+import pytest
+from click.testing import CliRunner
+
+from synthpopcan.cli import cli
+
+
+@pytest.fixture
+def arrays():
+    cells = np.zeros((54, 4))
+    cells[[1, 7, 11, 14, 17, 22, 24, 32]] = 1
+    cells[5, :2] = cells[6, 2:] = 1
+    cells[[36, 40, 42, 47, 49, 50]] = 2
+    start = np.array([1, 0, 1, 0])
+    row = dict(
+        cells=cells,
+        targets=cells @ start,
+        baseline=start,
+        adult_reference=start,
+        weights=np.full(4, 0.5),
+        adults=cells[36:40],
+        shelter=[800, 800, 900, 900],
+        seven_owners=0,
+        seven_renters=0,
+        moments=np.zeros((4, 4)),
+        degree=np.zeros((3, 4)),
+        degree_targets=np.zeros(3),
+        child_shares=np.eye(7)[:, [0] * 7].T,
+        penalty=10 * start,
+        two_person_tenure=(1, 1),
+        veto=np.zeros(4, dtype=bool),
+        protected=start,
+    )
+    return dict(
+        municipalities=np.array(["Québec", "A"]),
+        candidate_ids=np.array(["01", "B,2", "03", "D"]),
+        **{key: np.stack([value, value]) for key, value in row.items()},
+    )
+
+
+def invoke(path, *options):
+    return CliRunner().invoke(
+        cli,
+        ["geo", "fit-region", str(path), "--out", str(path.parent / "out"), *options],
+    )
+
+
+def test_default_publishes_in_input_order_and_reports_error(
+    tmp_path, arrays, monkeypatch
+):
+    pytest.importorskip("scipy.optimize")
+    from synthpopcan import regional
+
+    original = regional.fit_region
+    calls = []
+
+    def fit(inputs, **kwargs):
+        calls.append(kwargs)
+        return original(inputs, **kwargs)
+
+    monkeypatch.setattr(regional, "fit_region", fit)
+    path = tmp_path / "prepared.npz"
+    np.savez_compressed(path, **arrays)
+    result = invoke(path)
+    assert result.exit_code == 0, result.output
+    assert calls == [{"repair": True, "seconds": 25}]
+    assert "Cross-area repeats: 0 to 0" in result.output
+    assert "mean 0.000" in result.output
+    assert "maximum 0.000" in result.output
+    out = tmp_path / "out"
+    report = json.loads((out / "report.json").read_text())
+    assert report["renter_error_pp"]["n"] == 2
+    receipt = json.loads((out / "preparation.json").read_text())
+    assert (
+        receipt["inputs"][0]["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    )
+    with (out / "placements.csv").open(encoding="utf-8", newline="") as stream:
+        assert list(csv.reader(stream)) == [
+            ["municipality", "candidate_id", "copies"],
+            ["Québec", "B,2", "1"],
+            ["Québec", "D", "1"],
+            ["A", "01", "1"],
+            ["A", "03", "1"],
+        ]
+    again = invoke(path)
+    assert again.exit_code != 0 and "already exists" in again.output
+    assert len(calls) == 1
+    assert json.loads((out / "report.json").read_text()) == report
+
+
+@pytest.mark.parametrize("output_format", ["json", "summary"])
+def test_municipal_only_and_missing_comparisons(
+    tmp_path, arrays, monkeypatch, output_format
+):
+    def fit(inputs, *, repair, seconds):
+        assert list(inputs) == ["Québec", "A"]
+        assert not repair and seconds == 2.5
+        assert inputs["A"].site.two_person_tenure == (1, 1)
+        assert isinstance(inputs["A"].site.seven_renters, int)
+        return SimpleNamespace(
+            counts={key: row.site.baseline for key, row in inputs.items()},
+            report={
+                "repaired": 0,
+                "retained": 2,
+                "renter_error_pp": {"n": 0},
+                "initial_usage": {"cross_area_repeats": 2},
+                "usage": {"cross_area_repeats": 2, "local_copies": 0, "peak": 2},
+            },
+        )
+
+    monkeypatch.setattr("synthpopcan.regional.fit_region", fit)
+    path = tmp_path / "prepared.npz"
+    np.savez(path, **arrays)
+    result = invoke(
+        path, "--municipal-only", "--seconds", "2.5", "--format", output_format
+    )
+    assert result.exit_code == 0, result.output
+    if output_format == "json":
+        report = json.loads((tmp_path / "out" / "report.json").read_text())
+        assert json.loads(result.output) == report
+    else:
+        assert "no comparable fits" in result.output
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("candidate_ids", ["a", "b", "c", "c"], "unique"),
+        ("candidate_ids", ["a", "b"], "baseline"),
+        ("municipalities", ["A", " "], "unique"),
+        ("municipalities", [1, 2], "Unicode"),
+        ("municipalities", np.array(["a", "b"], dtype=object), "no pickled objects"),
+        ("weights", None, "missing"),
+        ("unexpected", [0, 0], "extra"),
+        ("weights", [0.1], "one row"),
+        ("veto", np.zeros((2, 4)), "Boolean"),
+        ("baseline", np.zeros((2, 4)), "integer"),
+        ("seven_owners", [[0], [0]], "one seven_owners"),
+        ("two_person_tenure", [1, 2], "owner/renter"),
+    ],
+)
+def test_bad_archives_fail_before_solving(
+    tmp_path, arrays, monkeypatch, name, value, message
+):
+    monkeypatch.setattr(
+        "synthpopcan.regional.fit_region", lambda *a, **kw: pytest.fail()
+    )
+    path = tmp_path / "bad.npz"
+    if value is None:
+        arrays.pop(name)
+    else:
+        arrays[name] = value
+    np.savez(path, **arrays)
+    result = invoke(path)
+    assert result.exit_code != 0 and message in result.output, result.output
+    assert not (tmp_path / "out").exists()
+
+
+def test_wrong_format_and_malformed_members(tmp_path, arrays):
+    path = tmp_path / "bad.npy"
+    np.save(path, np.zeros(3))
+    result = invoke(path)
+    assert result.exit_code != 0 and ".npz" in result.output
+    with ZipFile(path, "w") as archive:
+        for name in arrays:
+            archive.writestr(name + ".npy", b"bad data")
+    result = invoke(path)
+    assert result.exit_code != 0 and "NumPy array" in result.output
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("retained", [0, 100])
+def test_truncated_npz_reports_an_actionable_error(tmp_path, arrays, retained):
+    path = tmp_path / "partial.npz"
+    np.savez(path, **arrays)
+    path.write_bytes(path.read_bytes()[:retained])
+    result = invoke(path)
+    assert result.exit_code != 0 and "recreate the full archive" in result.output
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(
+    ("exception", "message"),
+    [
+        (ImportError("scipy"), "synthpopcan[performance]"),
+        (ArithmeticError("inconsistent"), "numerical check"),
+        (ValueError("Invalid targets"), "Invalid targets"),
+    ],
+)
+def test_failed_fit_is_not_published(tmp_path, arrays, monkeypatch, exception, message):
+    def fail(*args, **kwargs):
+        raise exception
+
+    path = tmp_path / "prepared.npz"
+    np.savez(path, **arrays)
+    monkeypatch.setattr("synthpopcan.regional.fit_region", fail)
+    result = invoke(path)
+    assert result.exit_code != 0 and message in result.output, result.output
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("seconds", ["0", "inf", "nan"])
+def test_invalid_time_limit(tmp_path, seconds):
+    path = tmp_path / "prepared.npz"
+    path.touch()
+    result = invoke(path, "--seconds", seconds)
+    assert result.exit_code != 0 and "--seconds" in result.output
+    assert not (tmp_path / "out").exists()
