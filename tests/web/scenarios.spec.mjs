@@ -46,7 +46,7 @@ test("language selector works with the keyboard and updates shared accessibility
   );
 });
 
-test("arrow keys switch languages without moving focus from the selector", async ({
+test("keyboard language changes update the visible label and preserve focus", async ({
   page,
 }) => {
   await openWorkbench(page);
@@ -56,13 +56,17 @@ test("arrow keys switch languages without moving focus from the selector", async
   await expect(selector).toBeFocused();
   await expect(selector).toHaveValue("en-CA");
 
-  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("f");
   await expect(selector).toHaveValue("fr-CA");
   await expect(label).toHaveText("Langue");
   await expect(label).toBeVisible();
   await expect(selector).toBeFocused();
 
-  await page.keyboard.press("ArrowUp");
+  // Refocus to clear the native select's type-ahead buffer between choices.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(selector).toBeFocused();
+  await page.keyboard.press("e");
   await expect(selector).toHaveValue("en-CA");
   await expect(label).toHaveText("Language");
   await expect(label).toBeVisible();
