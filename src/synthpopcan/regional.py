@@ -5,12 +5,13 @@ This step takes fractional weights and feasible whole starts, and returns
 candidate multiplicities. It does not generate or edit household rosters.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from numbers import Integral
-from typing import Any
+from typing import Literal, TypeAlias, TypedDict, TypeGuard
 
 import numpy as np
+from numpy.typing import NDArray
 
 from ._household_solver import Choice, feasible
 from ._municipal_fit import Municipality, Pool, build_model, check_allocation, fit
@@ -23,13 +24,58 @@ from ._regional_repair import (
 
 __all__ = ["Municipality", "RegionalInput", "RegionalResult", "fit_region"]
 
+# The preparation step widens whole placements before any regional totals.
+_Counts: TypeAlias = NDArray[np.int64]
+
+
+class _Usage(TypedDict):
+    cross_area_repeats: int
+    local_copies: int
+    peak: int
+    sum_squared_uses: int
+
+
+class _RentalErrors(TypedDict):
+    n: int
+    mean: float | None
+    median: float | None
+    p95: float | None
+    maximum: float | None
+
+
+class _Attempt(TypedDict):
+    stage: str
+    outcome: str
+    solver_status: int
+
+
+class _MunicipalReport(TypedDict):
+    initial: _Attempt
+    attempts: list[_Attempt]
+    repaired: bool
+    renter_error_pp: float | None
+
+
+class RegionalReport(TypedDict):
+    """Diagnostics shared by the Python result, CLI summary and saved JSON."""
+
+    policy: Literal["regional", "municipal"]
+    order: list[str]
+    matched_control_cells: int
+    initial_usage: _Usage
+    usage: _Usage
+    repaired: int
+    retained: int
+    renter_error_pp: _RentalErrors
+    municipalities: dict[str, _MunicipalReport]
+
 
 @dataclass(frozen=True, kw_only=True)
 class RegionalInput:
     """One municipality, its excluded candidates and extra shortlist inclusions."""
 
     site: Municipality
-    veto: np.ndarray
+    veto: NDArray[np.bool_]
     protected: np.ndarray
 
 
@@ -37,13 +83,19 @@ class RegionalInput:
 class RegionalResult:
     """Whole counts for each municipality, plus JSON-compatible diagnostics."""
 
-    counts: dict[str, np.ndarray]
-    report: dict[str, Any]
+    counts: dict[str, _Counts]
+    report: RegionalReport
 
 
-def _numeric(name, values, shape, kinds="iuf"):
+def _is_array(value: object) -> TypeGuard[np.ndarray]:
+    return isinstance(value, np.ndarray)
+
+
+def _numeric(
+    name: str, values: object, shape: tuple[int, ...], kinds: str = "iuf"
+) -> None:
     if (
-        not isinstance(values, np.ndarray)
+        not _is_array(values)
         or values.shape != shape
         or values.dtype.kind not in kinds
         or not np.isfinite(values).all()
@@ -57,19 +109,16 @@ def _check_input(item: RegionalInput, n: int) -> None:
     _numeric("protected", item.protected, (n,), "iu")
     _numeric("baseline", site.baseline, (n,), "iu")
     _numeric("adult_reference", site.adult_reference, (n,), "iu")
-    for name in ("shelter", "penalty", "weights"):
-        _numeric(name, getattr(site, name), (n,))
+    _numeric("shelter", site.shelter, (n,))
+    _numeric("penalty", site.penalty, (n,))
+    _numeric("weights", site.weights, (n,))
     _numeric("moments", site.moments, (4, n))
     _numeric("degree", site.degree, (3, n))
     _numeric("degree_targets", site.degree_targets, (3,))
     _numeric("child_shares", site.child_shares, (7, 7))
     _numeric("targets", site.targets, (54,))
     _numeric("cells", site.cells, (54, n))
-    if (
-        not isinstance(site.adults, np.ndarray)
-        or site.adults.ndim != 2
-        or not site.adults.size
-    ):
+    if not _is_array(site.adults) or site.adults.ndim != 2 or not site.adults.size:
         raise ValueError("Supply adult composition rows for every candidate.")
     _numeric("adults", site.adults, (len(site.adults), n))
     if any((a < 0).any() for a in (site.adults, site.penalty, item.protected)):
@@ -81,11 +130,15 @@ def _check_input(item: RegionalInput, n: int) -> None:
     _check_counts(site)
 
 
+def _whole_count(value: object) -> bool:
+    return (
+        not isinstance(value, bool) and isinstance(value, Integral) and int(value) >= 0
+    )
+
+
 def _check_counts(site: Municipality) -> None:
     counts = (site.seven_owners, site.seven_renters, *site.two_person_tenure)
-    if len(counts) != 4 or any(
-        not isinstance(v, Integral) or isinstance(v, bool) or v < 0 for v in counts
-    ):
+    if len(counts) != 4 or not all(map(_whole_count, counts)):
         raise ValueError(
             "Supply nonnegative whole owner and renter counts for both sizes."
         )
@@ -106,7 +159,7 @@ def _check_counts(site: Municipality) -> None:
     _check_margins(site.cells, sizes)
 
 
-def _check_margins(cells, sizes):
+def _check_margins(cells: np.ndarray, sizes: np.ndarray) -> None:
     """Reconcile every indicator and every member count before solving."""
     for boundaries, required in (
         ((7, 10, 12, 17, 22, 24, 32, 34), 1),
@@ -120,16 +173,20 @@ def _check_margins(cells, sizes):
                 )
 
 
+def _valid_name(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _prepare(
     inputs: Mapping[str, RegionalInput],
-) -> tuple[dict[str, RegionalInput], np.ndarray]:
-    if not inputs or any(not isinstance(k, str) or not k.strip() for k in inputs):
+) -> tuple[dict[str, RegionalInput], _Counts]:
+    if not inputs or not all(map(_valid_name, inputs)):
         raise ValueError("Supply at least one municipality with a nonempty name.")
     shared = next(iter(inputs.values()))
     first = shared.site
-    if not isinstance(first.weights, np.ndarray) or not first.weights.size:
+    if not _is_array(first.weights) or not first.weights.size:
         raise ValueError("Supply a nonempty shared household candidate pool.")
-    prepared = {}
+    prepared: dict[str, RegionalInput] = {}
     cells = None
     for name, item in inputs.items():
         try:
@@ -155,7 +212,7 @@ def _prepare(
     return prepared, starts.astype(np.int64, copy=False)
 
 
-def _error(site: Municipality, counts: np.ndarray) -> float | None:
+def _error(site: Municipality, counts: _Counts) -> float | None:
     total = int(site.targets[1])
     if total == 0:
         return None
@@ -166,7 +223,7 @@ def _error(site: Municipality, counts: np.ndarray) -> float | None:
     )
 
 
-def _usage(counts: np.ndarray) -> dict[str, int]:
+def _usage(counts: _Counts) -> _Usage:
     used = counts.sum(axis=0, dtype=np.int64)
     occupied = int(np.count_nonzero(counts))
     return {
@@ -177,7 +234,7 @@ def _usage(counts: np.ndarray) -> dict[str, int]:
     }
 
 
-def _errors(values: list[float]) -> dict[str, float | int | None]:
+def _errors(values: list[float]) -> _RentalErrors:
     return {
         "n": len(values),
         "mean": float(np.mean(values)) if values else None,
@@ -187,7 +244,7 @@ def _errors(values: list[float]) -> dict[str, float | int | None]:
     }
 
 
-def _trace(choice: Choice) -> dict[str, Any]:
+def _trace(choice: Choice) -> _Attempt:
     last = choice.trials[-1]
     return {
         "stage": choice.stage,
@@ -196,12 +253,14 @@ def _trace(choice: Choice) -> dict[str, Any]:
     }
 
 
-def _initial(inputs, starts, seconds):
+def _initial(
+    inputs: Mapping[str, RegionalInput], starts: _Counts, seconds: float
+) -> tuple[_Counts, list[float], list[_MunicipalReport]]:
     current = np.empty_like(starts)
     pending = starts.sum(axis=0)
     used = np.zeros_like(pending)
-    details = []
-    score = 0.0
+    details: list[_MunicipalReport] = []
+    totals = [0.0]
     for i, (name, item) in enumerate(inputs.items()):
         pending -= starts[i]
         pool = Pool(used, pending, item.veto, item.protected)
@@ -211,12 +270,21 @@ def _initial(inputs, starts, seconds):
             raise ValueError(f"{name}: {exc}") from exc
         current[i] = counts
         used += counts
-        score += choice.objective
-        details.append({"initial": _trace(choice), "attempts": [], "repaired": False})
-    return current, score, details
+        totals.append(totals[-1] + choice.objective)
+        details.append(
+            {
+                "initial": _trace(choice),
+                "attempts": [],
+                "repaired": False,
+                "renter_error_pp": None,
+            }
+        )
+    return current, totals, details
 
 
-def _price(item, used, pending, row):
+def _price(
+    item: RegionalInput, used: _Counts, pending: _Counts, row: _Counts
+) -> float | None:
     """Reconstruct the exact model at the changed prefix, including later sites."""
     site = item.site
     pool = Pool(used, pending, item.veto, np.maximum(item.protected, row))
@@ -236,24 +304,38 @@ def _price(item, used, pending, row):
     return cost
 
 
-def _reprice(items, starts, proposed):
-    pending = starts.sum(axis=0)
-    used = np.zeros_like(pending)
-    total = 0.0
-    for item, start, row in zip(items, starts, proposed, strict=True):
-        pending -= start
-        cost = _price(item, used, pending, row)
+def _reprice(
+    items: Sequence[RegionalInput],
+    starts: _Counts,
+    proposed: _Counts,
+    totals: list[float],
+    first: int,
+) -> list[float] | None:
+    """Reuse the verified prefix. Every later price depends on earlier picks."""
+    revised = totals[: first + 1]
+    pending = starts[first:].sum(axis=0)
+    used = proposed[:first].sum(axis=0)
+    for i in range(first, len(items)):
+        pending -= starts[i]
+        cost = _price(items[i], used, pending, proposed[i])
         if cost is None:
             return None
-        total += cost
-        used += row
-    return total
+        revised.append(revised[-1] + cost)
+        used += proposed[i]
+    return revised
 
 
-def _options(items, starts, current, active, details, seconds):
+def _options(
+    items: Sequence[RegionalInput],
+    starts: _Counts,
+    current: _Counts,
+    active: Sequence[int],
+    details: Sequence[_MunicipalReport],
+    seconds: float,
+) -> list[list[_Counts]]:
     total = current.sum(axis=0)
     space = reservation_headroom(current, starts)
-    options = [[row] for row in current]
+    options: list[list[_Counts]] = [[row] for row in current]
     for i in active:
         item = items[i]
         # Charge every other actual placement. Only reserve exposure above
@@ -266,7 +348,12 @@ def _options(items, starts, current, active, details, seconds):
     return options
 
 
-def _select(items, starts, options, score):
+def _select(
+    items: Sequence[RegionalInput],
+    starts: _Counts,
+    options: Sequence[Sequence[_Counts]],
+    totals: list[float],
+) -> tuple[_Counts, list[float], tuple[int, ...]] | None:
     errors = [
         [_error(item.site, row) or 0.0 for row in rows]
         for item, rows in zip(items, options, strict=True)
@@ -277,15 +364,23 @@ def _select(items, starts, options, score):
         proposed = np.stack(
             [rows[j] for rows, j in zip(options, plan.choices, strict=True)]
         )
-        cost = _reprice(items, starts, proposed)
-        if cost is not None and cost < score - 1e-7:
-            return proposed, cost, plan.choices
+        first = next(i for i, pick in enumerate(plan.choices) if pick)
+        revised = _reprice(items, starts, proposed, totals, first)
+        if revised is not None and revised[-1] < totals[-1] - 1e-7:
+            return proposed, revised, plan.choices
     raise ArithmeticError("Regional search failed to retain its incumbent.")
 
 
-def _repair(items, starts, current, score, details, seconds):
+def _repair(
+    items: Sequence[RegionalInput],
+    starts: _Counts,
+    current: _Counts,
+    totals: list[float],
+    details: Sequence[_MunicipalReport],
+    seconds: float,
+) -> _Counts:
     """Freeze accepted changes and retry only when neighbours changed."""
-    outstanding = [
+    outstanding: list[int] = [
         i for i, row in enumerate(details) if row["initial"]["stage"] == "baseline"
     ]
     revision = 0
@@ -298,10 +393,10 @@ def _repair(items, starts, current, score, details, seconds):
             for i in active:
                 last_attempt[i] = revision
             options = _options(items, starts, current, active, details, seconds)
-            choice = _select(items, starts, options, score)
+            choice = _select(items, starts, options, totals)
             if choice is not None:
                 revision += 1
-                current, score, picks = choice
+                current, totals, picks = choice
                 for i in active:
                     details[i]["repaired"] = bool(picks[i])
         outstanding = [
@@ -324,12 +419,12 @@ def fit_region(
     """
     inputs, starts = _prepare(inputs)
     items = list(inputs.values())
-    current, score, details = _initial(inputs, starts, seconds)
+    current, totals, details = _initial(inputs, starts, seconds)
     initial = _usage(current)
     if repair and len(items) > 1:
-        current = _repair(items, starts, current, score, details, seconds)
+        current = _repair(items, starts, current, totals, details, seconds)
     reservation_headroom(current, starts)
-    errors = []
+    errors: list[float] = []
     for item, row, detail in zip(items, current, details, strict=True):
         error = _error(item.site, row)
         detail["renter_error_pp"] = error

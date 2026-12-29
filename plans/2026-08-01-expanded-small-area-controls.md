@@ -2,7 +2,7 @@
 
 Status: active maintenance; `1.1.0` broad and `1.2.0` conditional controls released\
 Created: 2026-08-01\
-Last updated: 2026-12-27\
+Last updated: 2026-12-28\
 Target: preserve released packs; evaluate evidence-qualified later control families\
 Next action: [test additional regions](#next-regional-pilot) before further
 Québec tuning. Continue seeking CO-2613 guidance and independent local evidence.\
@@ -1897,6 +1897,38 @@ source revision does not silently change a model and vice versa.
 This track runs in parallel with the numbered enrichment and interoperability
 sequence. A numbered release adopts it only when the release notes identify the
 included packs, model profiles, geography levels, and claims.
+
+### Slurm and MPI pilot
+
+When a study has an allocation on [Rorqual](https://metrix.rorqual.calculquebec.ca/)
+or a comparable cluster, use the same prepared inputs, seeds, processing
+orders and solver budgets throughout. Keep cluster support optional and
+preserve the local CLI defaults outside Slurm.
+
+1. **Respect the allocation on one node.** Test worker selection against
+   [`SLURM_CPUS_PER_TASK`](https://slurm.schedmd.com/sbatch.html) and process
+   CPU affinity. Budget concurrent batches, fitting workers and native
+   threads (including OpenMP and BLAS) together. Report the effective
+   limits and flag explicit settings that exceed them. Test missing or
+   malformed values, a single CPU and a smaller affinity mask locally.
+1. **Establish a [Slurm job array](https://slurm.schedmd.com/job_array.html) baseline.**
+   Give each independent region, seed, reconciliation method and order
+   combination a stable task ID and a separate output directory. Verify
+   that a failed task can restart without replacing completed results
+   and that aggregation detects missing or duplicate tasks.
+1. **Compare multi-node MPI.** Try the site's MPI implementation
+   (for example, Open MPI via [mpi4py](https://mpi4py.readthedocs.io/en/stable/tutorial.html))
+   against arrays with the same total CPUs. Distribute independent runs
+   first. Within a shared candidate pool, only parallelize repair proposals
+   computed from the same frozen placements. Preserve ordered reservations,
+   joint selection and independent checks of the final allocations.
+
+Record software versions, task placement, elapsed time, CPU-hours, peak
+memory per node, data transfer and restart behaviour. Compare exact control
+counts, residuals, household reuse and local safeguards. Check deterministic
+fixtures for identical placements and report variation in time-limited fits.
+Adopt MPI only if repeated trials show a benefit over arrays that justifies
+the additional setup and recovery work.
 
 ## Sequencing And Completion
 

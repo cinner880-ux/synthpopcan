@@ -7,12 +7,14 @@ import os
 import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TypeVar
 
 from synthpopcan._profile_preparation import write_json
 
+_Report = TypeVar("_Report", bound=Mapping[str, object])
 
-def file_fingerprint(path: Path) -> dict[str, Any]:
+
+def file_fingerprint(path: Path) -> dict[str, str | int]:
     with path.open("rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     return {
@@ -25,10 +27,10 @@ def file_fingerprint(path: Path) -> dict[str, Any]:
 def publish_preparation(
     output: Path,
     inputs: tuple[Path, ...],
-    action: Callable[[Path], dict[str, Any]],
-    invocation: Mapping[str, Any],
+    action: Callable[[Path], _Report],
+    invocation: Mapping[str, object],
     expected_sha256: str | None = None,
-) -> dict[str, Any]:
+) -> _Report:
     """Leave failed steps unpublished and never overwrite an existing result."""
     if output.exists():
         raise ValueError(

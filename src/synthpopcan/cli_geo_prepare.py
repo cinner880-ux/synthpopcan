@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import TypedDict, cast
 from zipfile import BadZipFile
 
 import click
@@ -19,7 +21,22 @@ _PATH = click.Path(path_type=Path)
 _INPUT = click.Path(path_type=Path, exists=True)
 
 
-def _invocation() -> dict:
+class _Coverage(TypedDict):
+    eligible_geographies: int
+    selected_geographies: int
+    known_excluded_households: int
+    unavailable_household_geographies: Sequence[str]
+
+
+class _ExclusionSummary(TypedDict, total=False):
+    """Fields supplied by control preparation and absent from other reports."""
+
+    excluded_geographies: Sequence[object]
+    excluded_tracts: Sequence[object]
+    coverage: _Coverage
+
+
+def _invocation() -> dict[str, str | list[str] | None]:
     context = click.get_current_context()
     arguments = context.command_path.split()
     for param in context.command.params:
@@ -39,7 +56,12 @@ def _invocation() -> dict:
     return {"operation": context.command.name, "arguments": arguments}
 
 
-def _publish(output, inputs, action, expected_sha256=None):
+def _publish(
+    output: Path,
+    inputs: Iterable[Path],
+    action: Callable[[Path], Mapping[str, object]],
+    expected_sha256: str | None = None,
+) -> None:
     try:
         result = publish_preparation(
             output, tuple(inputs), action, _invocation(), expected_sha256
@@ -50,14 +72,14 @@ def _publish(output, inputs, action, expected_sha256=None):
         ) from exc
     except (ValueError, BadZipFile) as exc:
         raise click_value_error(ValueError(str(exc))) from exc
-    _print_exclusion_warning(result, output)
+    _print_exclusion_warning(cast(_ExclusionSummary, result), output)
     click.echo(
         json.dumps({"output": str(output), "summary": result}, ensure_ascii=False)
     )
 
 
-def _print_exclusion_warning(summary, output):
-    excluded = summary.get("excluded_geographies", summary.get("excluded_tracts", []))
+def _print_exclusion_warning(summary: _ExclusionSummary, output: Path) -> None:
+    excluded = summary.get("excluded_geographies", summary.get("excluded_tracts"))
     if not excluded:
         return
     click.echo(
@@ -65,7 +87,7 @@ def _print_exclusion_warning(summary, output):
         "their households are not reassigned.",
         err=True,
     )
-    coverage = summary.get("coverage", {})
+    coverage = summary.get("coverage")
     if coverage:
         click.echo(
             f"Coverage: {coverage['eligible_geographies']:,}/"
@@ -124,17 +146,17 @@ def _print_exclusion_warning(summary, output):
 )
 @click.option("--out", "output", required=True, type=_PATH)
 def prepare_controls_command(
-    profile,
-    cma,
-    province,
-    canada,
-    province_profile,
-    source_profile,
-    normalization,
-    profile_sha256,
-    incomplete_geographies,
-    output,
-):
+    profile: Path,
+    cma: str | None,
+    province: str | None,
+    canada: bool,
+    province_profile: Path | None,
+    source_profile: str,
+    normalization: str,
+    profile_sha256: str | None,
+    incomplete_geographies: str,
+    output: Path,
+) -> None:
     """Prepare broad observed household/person controls from a 2021 Profile.
 
     Writes separate private-household and equal-universe age/gender batches.
@@ -165,7 +187,7 @@ def prepare_controls_command(
     )
 
 
-def _validate_province(province, province_profile):
+def _validate_province(province: str | None, province_profile: Path | None) -> None:
     if province_profile is not None and province is None:
         raise click.UsageError("--province-profile requires --province.")
     if province is not None and province not in {
@@ -225,17 +247,17 @@ def _validate_province(province, province_profile):
 @click.option("--geo-dimension", default="ct", show_default=True)
 @click.option("--out", "output", required=True, type=_PATH)
 def prepare_candidates_command(
-    population,
-    source_profile,
-    require_gender,
-    pool_size,
-    subsample_seed,
-    augment_support,
-    controls,
-    person_controls,
-    geo_dimension,
-    output,
-):
+    population: Path,
+    source_profile: str,
+    require_gender: bool,
+    pool_size: int | None,
+    subsample_seed: int,
+    augment_support: bool,
+    controls: Path | None,
+    person_controls: Path | None,
+    geo_dimension: str,
+    output: Path,
+) -> None:
     """Screen whole linked households and derive source-specific control fields."""
     if augment_support and (
         pool_size is None or controls is None or person_controls is None
@@ -268,7 +290,9 @@ def prepare_candidates_command(
 @click.argument("populations", nargs=-1, required=True, type=_INPUT)
 @click.option("--geo-column", default="ct", show_default=True)
 @click.option("--out", "output", required=True, type=_PATH)
-def combine_command(populations, geo_column, output):
+def combine_command(
+    populations: tuple[Path, ...], geo_column: str, output: Path
+) -> None:
     """Combine disjoint calibrated batches, validating household/person links."""
     inputs = [
         p / name
@@ -301,7 +325,13 @@ def combine_command(populations, geo_column, output):
 )
 @click.option("--geo-column", default="ct", show_default=True)
 @click.option("--out", "output", required=True, type=_PATH)
-def audit_command(population, controls, person_controls, geo_column, output):
+def audit_command(
+    population: Path,
+    controls: tuple[Path, ...],
+    person_controls: tuple[Path, ...],
+    geo_column: str,
+    output: Path,
+) -> None:
     """Read assigned CSVs back and report residuals against every supplied target."""
     if not controls and not person_controls:
         raise click.UsageError("Supply --controls and/or --person-controls to audit.")

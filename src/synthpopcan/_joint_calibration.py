@@ -2,13 +2,40 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Literal, Protocol, TypedDict
 
 import numpy as np
+from numpy.typing import NDArray
 
 from synthpopcan._numba_ipu import IPUBackendCache
+
+_EncodedRow = tuple[NDArray[np.intp], np.ndarray]
+
+
+class _IPUSolver(Protocol):
+    """The fallback uses the same profile encoding and backend cache."""
+
+    def __call__(
+        self,
+        contributions: np.ndarray,
+        targets: np.ndarray,
+        /,
+        *,
+        initial_weights: NDArray[np.float64],
+        encoded_contributions: Sequence[_EncodedRow] | None,
+        backend_cache: IPUBackendCache,
+        max_iterations: int,
+        tolerance: float,
+    ) -> tuple[np.ndarray, bool, int, float]: ...
+
+
+class _FitDetails(TypedDict):
+    requested: str
+    method: Literal["ipu", "entropy"]
+    candidate_households: int
+    control_profiles: int
 
 
 class StructuralZeroSupportError(ValueError):
@@ -25,9 +52,9 @@ class JointCalibrationSystem:
     """
 
     contributions: np.ndarray
-    inverse: np.ndarray | None
+    inverse: NDArray[np.intp] | None
     original: np.ndarray
-    encoded: tuple[tuple[np.ndarray, np.ndarray], ...] | None = None
+    encoded: tuple[_EncodedRow, ...] | None = None
     _ipu_backend: IPUBackendCache = field(
         default_factory=IPUBackendCache, repr=False, compare=False
     )
@@ -60,8 +87,8 @@ class JointCalibrationSystem:
         max_iterations: int,
         tolerance: float,
         solver: str,
-        legacy: Callable[..., tuple[np.ndarray, bool, int, float]],
-    ) -> tuple[np.ndarray, bool, int, float, dict[str, Any]]:
+        legacy: _IPUSolver,
+    ) -> tuple[np.ndarray, bool, int, float, _FitDetails]:
         if solver not in {"ipu", "hybrid"}:
             raise ValueError("joint_solver must be 'ipu' or 'hybrid'")
         if max_iterations < 1 or tolerance < 0:
@@ -128,7 +155,12 @@ class JointCalibrationSystem:
             },
         )
 
-    def _expand(self, weights, initial, grouped):
+    def _expand(
+        self,
+        weights: np.ndarray,
+        initial: NDArray[np.float64],
+        grouped: NDArray[np.float64],
+    ) -> np.ndarray:
         if self.inverse is None:
             return weights
         denominator = grouped[self.inverse]
@@ -138,7 +170,14 @@ class JointCalibrationSystem:
         return weights[self.inverse] * proportions
 
 
-def _entropy_fit(contributions, targets, initial, *, max_iterations, tolerance):
+def _entropy_fit(
+    contributions: np.ndarray,
+    targets: np.ndarray,
+    initial: NDArray[np.float64],
+    *,
+    max_iterations: int,
+    tolerance: float,
+) -> tuple[NDArray[np.float64], int] | None:
     """Find a feasible exponential tilt, or leave the legacy fit untouched.
 
     A feasible w = w0 exp(A.T lambda) is the KL projection of w0. The legacy
@@ -179,7 +218,14 @@ def _entropy_fit(contributions, targets, initial, *, max_iterations, tolerance):
     return None
 
 
-def _dual_step(dual, direction, gradient, log_initial, scaled, desired):
+def _dual_step(
+    dual: NDArray[np.float64],
+    direction: np.ndarray,
+    gradient: np.ndarray,
+    log_initial: NDArray[np.float64],
+    scaled: np.ndarray,
+    desired: np.ndarray,
+) -> bool:
     descent = float(gradient @ direction)
     if not np.isfinite(descent) or descent <= 0:
         return False
@@ -200,9 +246,9 @@ def _dual_step(dual, direction, gradient, log_initial, scaled, desired):
 
 def encode_ipu_contributions(
     contributions: np.ndarray,
-) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
+) -> tuple[_EncodedRow, ...]:
     """Prepare immutable lookup codes once for the shared contribution matrix."""
-    encoded = []
+    encoded: list[_EncodedRow] = []
     for row in contributions:
         values, codes = np.unique(row, return_inverse=True)
         exponents = values / max(float(np.max(values, initial=0)), 1.0)
@@ -223,21 +269,21 @@ class IPUSupport:
 
     matrix: np.ndarray
     weights: np.ndarray
-    encoding: Sequence[tuple[np.ndarray, np.ndarray]]
+    encoding: Sequence[_EncodedRow]
     full_matrix: np.ndarray
     full_weights: np.ndarray
-    active: np.ndarray | None
+    active: NDArray[np.intp] | None
 
     @classmethod
     def prepare(
         cls,
         matrix: np.ndarray,
         weights: np.ndarray,
-        encoding: Sequence[tuple[np.ndarray, np.ndarray]],
+        encoding: Sequence[_EncodedRow],
     ) -> IPUSupport:
         active = np.flatnonzero(weights != 0)
         if len(weights) >= 512 and 0 < len(active) < len(weights) * 0.8:
-            compact = []
+            compact: list[_EncodedRow] = []
             for codes, exponents in encoding:
                 selected = codes[active]
                 selected.setflags(write=False)
@@ -282,7 +328,7 @@ def improve_integer_weights(
         remove_shortlist = _lowest_scores(remove_scores, 64)
         add = _lowest_scores(add_scores, 256)
         remove = selected[remove_shortlist]
-        deltas = (
+        deltas: np.ndarray = (
             remove_scores[remove_shortlist, None]
             + add_scores[add][None, :]
             - 2 * (matrix[:, remove].T @ matrix[:, add])
@@ -297,6 +343,6 @@ def improve_integer_weights(
     return result
 
 
-def _lowest_scores(scores: np.ndarray, limit: int) -> np.ndarray:
+def _lowest_scores(scores: np.ndarray, limit: int) -> NDArray[np.intp]:
     size = min(limit, len(scores))
     return np.argpartition(scores, size - 1)[:size]

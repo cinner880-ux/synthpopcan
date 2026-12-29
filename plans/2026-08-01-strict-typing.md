@@ -2,10 +2,10 @@
 
 Status: active maintenance\
 Created: 2026-08-01\
-Last updated: 2026-10-22\
+Last updated: 2026-12-28\
 Target: incremental; not a numbered-release gate\
-Next action: maintain the expanded blocking path list and continue the
-remaining package-wide migration incrementally\
+Next action: type the Profile preparation reports at their source and share
+the exclusion and coverage fields with the CLI\
 Roadmap: [PLANS.md](../PLANS.md) | [Plan index](README.md)
 
 ## Purpose And Boundary
@@ -41,12 +41,25 @@ files are strict-clean and blocking in Pyright's per-path strict list,
 including the new public-interface contract validator and the newly ratcheted
 exchange CLI.
 
-Those strict diagnostic counts are a dated snapshot, not a current completion
-claim. The `TYPE12-01` recount now separates package and maintainer-script findings;
-use that dated record for the current denominator and strict-path list.
+### Regional fitting and preparation audit, 2026-12-28
 
-Recount the baseline after each substantial tranche rather than presenting the
-2026-07-31 number as current indefinitely.
+Pyright 1.1.414 checked `src` and `scripts` at `5badcab` and again with
+the regional fitting, joint calibration and preparation annotations.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Python files analysed | 149 | 150 |
+| Strict diagnostics in the package | 4,630 | 3,963 |
+| Strict diagnostics in maintainer scripts | 3,237 | 3,147 |
+| Package files with mandatory strict checks | 27 | 37 |
+| Scripts with mandatory strict checks | 1 | 2 |
+
+The blocking check passed. The full strict audit still reports 7,110
+diagnostics. The optional SciPy adapter describes the solver and sparse
+matrix operations we use. It keeps imports lazy and permits missing
+solutions and objective values. The CLI still assumes the shape of the
+exclusion summary returned by the internal Profile preparation code.
+Type those producers next to remove the remaining cast at that boundary.
 
 Run the non-blocking full audit with:
 
@@ -72,8 +85,8 @@ unchecked casts does not satisfy acceptance.
 | `TYPE12-08` | `done` | Completed applicable `TYPE12-02`–`TYPE12-07` slices | Strict-clean path-list ratchet and updated audit record | All five newly clean modules and both new contract modules are blocking; the comparable `src`/`scripts` diagnostic count fell from 6,042 to 5,504, with narrow exceptions documented in the [audit](../docs/records/typing-ratchet-2026-11-14.md) |
 
 The [2026-10-22 preparation record](../docs/records/readiness-2026-10-22.md)
-contains the reproducible current baseline, separated by package and maintainer
-script scope. Earlier diagnostic counts above remain historical.
+and [November audit](../docs/records/typing-ratchet-2026-11-14.md) preserve
+earlier baselines. Recount both scopes after each substantial change.
 
 ## Sequenced Work
 

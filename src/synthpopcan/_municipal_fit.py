@@ -9,6 +9,7 @@ are separate integer allocations. No observations enter the hard constraints.
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 
 from synthpopcan._household_solver import Choice, CopyModel
 from synthpopcan._regional_constraints import (
@@ -19,6 +20,7 @@ from synthpopcan._regional_constraints import (
     renter_reference_rows,
     tenure_cost_bounds,
 )
+from synthpopcan._regional_scipy import Constraint, optimize, sparse
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,7 +46,7 @@ class Municipality:
 class Pool:
     used: np.ndarray
     reserved: np.ndarray
-    veto: np.ndarray
+    veto: NDArray[np.bool_]
     protected: np.ndarray
 
 
@@ -52,14 +54,14 @@ class Pool:
 class Copies:
     """One decision per available household copy, with its zero-based rank."""
 
-    source: np.ndarray
-    rank: np.ndarray
+    source: NDArray[np.intp]
+    rank: NDArray[np.intp]
     prices: np.ndarray
 
-    def encode(self, counts: np.ndarray) -> np.ndarray:
+    def encode(self, counts: np.ndarray) -> NDArray[np.float64]:
         return (counts[self.source] > self.rank).astype(float)
 
-    def decode(self, take: np.ndarray, size: int) -> np.ndarray:
+    def decode(self, take: np.ndarray, size: int) -> NDArray[np.intp]:
         return np.bincount(self.source[take.astype(bool)], minlength=size)
 
 
@@ -72,13 +74,15 @@ def shortlist(site: Municipality, pool: Pool, width: int) -> Copies:
     ref = ref.astype(np.int64, copy=False)
     limit = remaining_copies(pool.used, pool.reserved, site.baseline, pool.veto)
     adult = cells[36:40].sum(axis=0)
-    sparse = (adult == 1) & (cells[34:40].sum(axis=0) >= 5) & (site.moments[3] == 0)
+    sparse_profile = (
+        (adult == 1) & (cells[34:40].sum(axis=0) >= 5) & (site.moments[3] == 0)
+    )
     eligible = (w > 0) & (limit > 0) & (adult > 0)
     if not eligible[site.baseline > 0].all():
         raise ValueError(
             "Every baseline household needs positive support and an adult."
         )
-    score = w / (1 + pool.used * 20.0 + 4 * sparse + site.penalty)
+    score = w / (1 + pool.used * 20.0 + 4 * sparse_profile + site.penalty)
     valid = np.flatnonzero(eligible)
     valid = valid[np.argsort(-score[valid])]
     # Guarantee the fallback, earlier reference and coverage of rare controls.
@@ -107,15 +111,16 @@ def shortlist(site: Municipality, pool: Pool, width: int) -> Copies:
         + 2 * used
         + 10 * (used > 0)
         + site.penalty[ids]
-        + 8 * sparse[ids]
+        + 8 * sparse_profile[ids]
     )
     return Copies(ids, rank, prices)
 
 
-def _guards(site: Municipality, ids: np.ndarray, tenure: np.ndarray, aux: int):
+def _guards(
+    site: Municipality, ids: NDArray[np.intp], tenure: np.ndarray, aux: int
+) -> list[Constraint]:
     """Only hard constraints. All hold before, during and after the search."""
-    from scipy.optimize import LinearConstraint
-    from scipy.sparse import csc_matrix, hstack
+    opt, sp = optimize(), sparse()
 
     a, b = site.cells, site.targets
     adults = a[36:40].sum(axis=0)
@@ -132,9 +137,11 @@ def _guards(site: Municipality, ids: np.ndarray, tenure: np.ndarray, aux: int):
     renters = seven & (tenure[ids] == 2)
     limits = household_size_bounds(a, site.shelter, site.weights, site.baseline, ids)
 
-    def pad(matrix, lower, upper):
-        return LinearConstraint(
-            hstack([matrix, csc_matrix((len(matrix), aux))]), lower, upper
+    def pad(
+        matrix: np.ndarray, lower: int | np.ndarray, upper: int | np.ndarray
+    ) -> Constraint:
+        return opt.LinearConstraint(
+            sp.hstack([matrix, sp.csc_matrix((len(matrix), aux))]), lower, upper
         )
 
     return [
@@ -148,8 +155,8 @@ def _guards(site: Municipality, ids: np.ndarray, tenure: np.ndarray, aux: int):
 
 
 def _preferences(
-    site: Municipality, used: np.ndarray, ids: np.ndarray, tenure: np.ndarray
-):
+    site: Municipality, used: np.ndarray, ids: NDArray[np.intp], tenure: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Absolute deviations from soft goals, with the same rules in every region."""
     a, w = site.cells, site.weights
     sizes = a[34:40].sum(axis=0)
@@ -192,13 +199,16 @@ def _preferences(
     return rows, target, strength
 
 
+def _valid_width(width: object) -> bool:
+    return isinstance(width, int) and width >= 1
+
+
 def build_model(
     site: Municipality, pool: Pool, *, width: int = 4000
 ) -> tuple[Copies, CopyModel]:
     """Expose the exact shortlist, limits and objective without running a search."""
     try:
-        from scipy.optimize import LinearConstraint
-        from scipy.sparse import csc_matrix, eye, hstack
+        opt, sp = optimize(), sparse()
     except ImportError as exc:
         raise ValueError(
             "Regional household fitting requires SciPy. Install "
@@ -216,8 +226,7 @@ def build_model(
         or not np.array_equal(
             a @ site.baseline.astype(np.int64, copy=False), site.targets
         )
-        or not isinstance(width, int)
-        or width < 1
+        or not _valid_width(width)
     ):
         raise ValueError(
             "Check candidate weights, 54 targets, shortlist and starting allocation."
@@ -230,15 +239,15 @@ def build_model(
     # Reward each distinct control profile once, even with multiple copies.
     _, group = np.unique(a[:, ids].T, axis=0, return_inverse=True)
     groups = int(group.max()) + 1
-    active = csc_matrix((np.ones(n), (group, np.arange(n))), shape=(groups, n))
+    active = sp.csc_matrix((np.ones(n), (group, np.arange(n))), shape=(groups, n))
     dev = len(target)
     hard = _guards(site, ids, tenure, groups + dev)
-    diversity = LinearConstraint(
-        hstack([active, -eye(groups), csc_matrix((groups, dev))]), 0, np.inf
+    diversity = opt.LinearConstraint(
+        sp.hstack([active, -sp.eye(groups), sp.csc_matrix((groups, dev))]), 0, np.inf
     )
     penalties = [
-        LinearConstraint(
-            hstack([sign * delta, csc_matrix((dev, groups)), -eye(dev)]),
+        opt.LinearConstraint(
+            sp.hstack([sign * delta, sp.csc_matrix((dev, groups)), -sp.eye(dev)]),
             -np.inf,
             sign * target,
         )
@@ -248,7 +257,7 @@ def build_model(
     cost = np.r_[copies.prices, np.full(groups, -6.0), strength]
     upper = np.r_[np.ones(n + groups), np.full(dev, np.inf)]
 
-    def canonical(take):
+    def canonical(take: np.ndarray) -> np.ndarray:
         counts = copies.decode(take, len(w))
         picks = copies.encode(counts)
         return np.r_[
@@ -284,7 +293,7 @@ def check_allocation(site: Municipality, counts: np.ndarray) -> None:
 
 def fit(
     site: Municipality, pool: Pool, *, width: int = 4000, seconds: float = 25
-) -> tuple[np.ndarray, Choice]:
+) -> tuple[NDArray[np.intp], Choice]:
     """Fit a single municipality. Return whole placements and the search trace."""
     copies, model = build_model(site, pool, width=width)
     start = model.reconstruct(copies.encode(site.baseline))

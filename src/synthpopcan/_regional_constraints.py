@@ -5,13 +5,16 @@ from numbers import Integral
 from typing import cast
 
 import numpy as np
+from numpy.typing import NDArray
+
+from synthpopcan._regional_scipy import Constraint, optimize, sparse
 
 
 def remaining_copies(
     used: np.ndarray,
     reserved: np.ndarray,
     anchor: np.ndarray,
-    veto: np.ndarray,
+    veto: NDArray[np.bool_],
     *,
     cap: int = 8,
 ) -> np.ndarray:
@@ -105,14 +108,14 @@ def bounded_tenure_constraint(
     auxiliary_columns: int,
     *,
     tolerance: float = 10.0,
-):
+) -> Constraint:
     """Attach both cost bounds to a shortlisted, copy-expanded SciPy MILP.
 
     One index per binary copy column, then zero or more auxiliary columns.
     The model must separately enforce the exact tenure counts.
     """
-    from scipy.optimize import LinearConstraint
-    from scipy.sparse import csc_matrix, hstack
+    solver = optimize()
+    matrices = sparse()
 
     if (
         candidate_indices.ndim != 1
@@ -126,11 +129,14 @@ def bounded_tenure_constraint(
         tenure, shelter, weights, counts, tolerance=tolerance
     )
     # Express dollar totals in thousands, as in the pilot's cost rows.
-    matrix = hstack(
-        [costs[:, candidate_indices] / 1000, csc_matrix((2, auxiliary_columns))],
+    matrix = matrices.hstack(
+        [
+            costs[:, candidate_indices] / 1000,
+            matrices.csc_matrix((2, auxiliary_columns)),
+        ],
         format="csc",
     )
-    return LinearConstraint(matrix, lower / 1000, upper / 1000)  # pyright: ignore[reportArgumentType]
+    return solver.LinearConstraint(matrix, lower / 1000, upper / 1000)
 
 
 def renter_reference_rows(
@@ -140,7 +146,7 @@ def renter_reference_rows(
     shelter_cost: np.ndarray,
     flag_counts: np.ndarray | None = None,
     *,
-    support: np.ndarray | None = None,
+    support: NDArray[np.bool_] | None = None,
 ) -> np.ndarray:
     """Keep sparse renter characteristics visible during integer selection.
 
@@ -175,7 +181,7 @@ def renter_reference_rows(
         if support.shape != size.shape or support.dtype.kind != "b":
             raise ValueError("Supply one boolean support flag per household.")
         renters &= support
-    rows = []
+    rows: list[np.ndarray] = []
     for n in (6, 7):
         homes = (size == n) & renters
         rows.extend(
@@ -213,7 +219,7 @@ def renter_preference(
     two_person_total: int,
     owners: int,
     renters: int,
-) -> tuple[np.ndarray, float]:
+) -> tuple[NDArray[np.bool_], float]:
     """Return one absolute-deviation row in households and its unrounded goal.
 
     The caller supplies unsuppressed long-form counts after combining tenants
@@ -222,7 +228,7 @@ def renter_preference(
     two published leaves. A published zero is a preference, never a veto.
     """
     for count in (two_person_total, owners, renters):
-        if not isinstance(count, Integral) or isinstance(count, bool) or count < 0:
+        if isinstance(count, bool) or not isinstance(count, Integral) or count < 0:
             raise ValueError("Use nonnegative integer counts from available cells.")
     denominator = int(owners) + int(renters)
     if not denominator:
@@ -255,7 +261,7 @@ def _rate_bounds(
 
 def _bedroom_bounds(
     bedrooms: np.ndarray,
-    group: np.ndarray,
+    group: NDArray[np.bool_],
     columns: np.ndarray,
     expected: np.ndarray,
     observed: np.ndarray,
@@ -327,7 +333,7 @@ def two_person_bounds(
         or (shelter[priced] < 0).any()
     ):
         raise ValueError("Check two-person tenure, children, housing and costs.")
-    bounds = []
+    bounds: list[tuple[np.ndarray, float, float]] = []
     for group, features in ((owner, (child,)), (renter, (child, matrix[7]))):
         n = baseline[group].sum()
         if n == 0:
@@ -365,7 +371,7 @@ def two_person_bounds(
     )
 
 
-def _possible_rates(n: np.ndarray, ref: float, observed: float) -> np.ndarray:
+def _possible_rates(n: np.ndarray, ref: float, observed: float) -> NDArray[np.bool_]:
     """The nearest integer numerator minimizes error at a fixed denominator."""
     expected = n * ref
     return abs(expected - np.rint(expected)) <= abs(ref - observed) * n + 1e-7
@@ -382,7 +388,13 @@ def _minimum_bedroom_distance(n: np.ndarray, shares: np.ndarray) -> np.ndarray:
 
 
 def _implied_renter_range(
-    matrix, weights, baseline, columns, owner, renter, child
+    matrix: np.ndarray,
+    weights: np.ndarray,
+    baseline: np.ndarray,
+    columns: np.ndarray,
+    owner: NDArray[np.bool_],
+    renter: NDArray[np.bool_],
+    child: np.ndarray,
 ) -> tuple[int, int]:
     """Intersect integer support for both tenures at a fixed size-two total."""
     total = int(baseline[owner | renter].sum())
@@ -398,9 +410,10 @@ def _implied_renter_range(
         expected = weights[group] / weights[group].sum()
         previous = baseline[group] / float(homes)
         for feature in (child,) if group is owner else (child, matrix[7]):
-            valid &= _possible_rates(
-                n, feature[group] @ expected, feature[group] @ previous
-            )
+            # Both dot products are scalar rates over one-dimensional groups.
+            expected_rate = cast(float, feature[group] @ expected)
+            observed = cast(float, feature[group] @ previous)
+            valid &= _possible_rates(n, expected_rate, observed)
         if group is renter:
             bedrooms = matrix[12:17, group]
             ref = bedrooms @ expected
@@ -453,7 +466,7 @@ def household_size_bounds(
     # population can be much larger than the integer shortlist.
     groups = 2 * sizes.astype(int) + matrix[6].astype(int)
     used = np.flatnonzero(baseline)
-    extra = []
+    extra: list[np.ndarray] = []
     for group in np.unique(groups[used]):
         if group // 2 == 2:
             continue

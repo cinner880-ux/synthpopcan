@@ -6,12 +6,14 @@ from itertools import product
 from math import prod
 
 import numpy as np
+from numpy.typing import NDArray
 
 from synthpopcan._household_solver import Choice
 from synthpopcan._municipal_fit import Municipality, Pool, build_model, check_allocation
+from synthpopcan._regional_scipy import optimize, sparse
 
 
-def reservation_headroom(current: np.ndarray, starts: np.ndarray) -> np.ndarray:
+def reservation_headroom(current: np.ndarray, starts: np.ndarray) -> NDArray[np.int64]:
     """Return the tightest available copies for changing one municipality.
 
     Rows are in processing order. At each prefix, households already chosen
@@ -48,7 +50,7 @@ def rental_distance(site: Municipality, counts: np.ndarray) -> int:
 
 def regional_alternative(
     site: Municipality, pool: Pool, *, seconds: float = 25
-) -> tuple[np.ndarray, Choice]:
+) -> tuple[NDArray[np.intp], Choice]:
     """Reoptimize a retained start with every other municipality in place.
 
     Use their actual combined counts as pool.used. Reserve only additional
@@ -57,8 +59,6 @@ def regional_alternative(
     may neither increase local repeats nor worsen the two-person tenure goal.
     """
     copies, model = build_model(site, pool)
-    from scipy.optimize import LinearConstraint
-    from scipy.sparse import csc_matrix
 
     owner, renter = map(int, site.two_person_tenure)
     goal = renter * int(site.targets[1])
@@ -69,8 +69,10 @@ def regional_alternative(
     guards = np.zeros((2, len(model.cost)))
     guards[0, : len(ids)] = copies.rank > 0
     guards[1, : len(ids)] = (site.cells[1, ids] == 1) & (site.cells[6, ids] == 1)
-    repeats = int(site.baseline.sum()) - np.count_nonzero(site.baseline)
-    protect = LinearConstraint(csc_matrix(guards), [0, low], [repeats, high])  # pyright: ignore[reportArgumentType]
+    repeats = int(site.baseline.sum()) - int(np.count_nonzero(site.baseline))
+    protect = optimize().LinearConstraint(
+        sparse().csc_matrix(guards), [0, low], [repeats, high]
+    )
     model = replace(model, constraints=[*model.constraints, protect])
     start = model.reconstruct(copies.encode(site.baseline))
     decision = model.select(start, seconds=seconds)
@@ -108,7 +110,11 @@ class RegionalPlan:
         )
 
 
-def _checked_options(starts, options, errors):
+def _checked_options(
+    starts: np.ndarray,
+    options: Sequence[Sequence[np.ndarray]],
+    errors: Sequence[Sequence[float]],
+) -> None:
     """Keep the first complete allocation available throughout the search."""
     if starts.ndim != 2 or not len(starts):
         raise ValueError("Supply a matrix of protected municipal starts.")
@@ -140,7 +146,9 @@ def _checked_options(starts, options, errors):
     reservation_headroom(np.stack([r[0] for r in options]), starts)
 
 
-def _possible_conflicts(starts, options):
+def _possible_conflicts(
+    starts: np.ndarray, options: Sequence[Sequence[np.ndarray]]
+) -> NDArray[np.bool_]:
     """Keep every column that can repeat or affect an intermediate reservation."""
     maximum = np.stack([np.maximum.reduce(rows) for rows in options])
     return np.maximum(maximum, starts).sum(axis=0, dtype=np.int64) > 1
@@ -172,7 +180,7 @@ def ranked_plans(
     # squared usage equals its count, even when a different option uses it.
     compact = [[x[active].astype(np.int64) for x in group] for group in options]
     total = int(starts.sum())
-    selected = []
+    selected: list[RegionalPlan] = []
     incumbent = None
     for picks in product(*(range(len(group)) for group in options)):
         matrix = np.stack([rows[j] for rows, j in zip(compact, picks, strict=True)])

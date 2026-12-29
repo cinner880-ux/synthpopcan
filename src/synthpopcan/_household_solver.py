@@ -5,33 +5,41 @@ caller supplies the safeguards, preferences and a verified starting vector.
 No knowledge of geography, household size or tenure belongs here.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from time import monotonic
-from typing import TYPE_CHECKING
+from typing import Unpack
 from warnings import catch_warnings, filterwarnings
 
 import numpy as np
 
-if TYPE_CHECKING:
-    from scipy.optimize import LinearConstraint
-
+from synthpopcan._regional_scipy import (
+    Bounds,
+    Constraint,
+    SolverInputs,
+    SolverResult,
+    optimize,
+)
 
 MAX_GAP = 0.04
 
 
-def run_milp(cost, *, options=None, single_thread=True, **kwargs):
+def run_milp(
+    cost: np.ndarray,
+    *,
+    options: Mapping[str, float] | None = None,
+    single_thread: bool = True,
+    **kwargs: Unpack[SolverInputs],
+) -> SolverResult:
     """Use one scheduler setting for all household fits sharing a process."""
-    from scipy.optimize import milp
-
-    config = {"threads": 1} if single_thread else {}
+    config: dict[str, float] = {"threads": 1} if single_thread else {}
     with catch_warnings():
         filterwarnings(
             "ignore",
             message="Unrecognized options detected.*threads",
             category=RuntimeWarning,
         )
-        return milp(cost, options={**config, **(options or {})}, **kwargs)
+        return optimize().milp(cost, options={**config, **(options or {})}, **kwargs)
 
 
 def meets_integer_fit_gap(lower: float, candidate: float, tolerance: float) -> bool:
@@ -47,7 +55,7 @@ def feasible(
     values: np.ndarray,
     low: np.ndarray,
     high: np.ndarray,
-    constraints: Sequence["LinearConstraint"],
+    constraints: Sequence[Constraint],
 ) -> bool:
     """Check the unmodified model after rounding or reconstructing the copies."""
     return bool(
@@ -87,11 +95,16 @@ class CopyModel:
     cost: np.ndarray
     copies: int
     upper: np.ndarray
-    constraints: Sequence["LinearConstraint"]
+    constraints: Sequence[Constraint]
     reconstruct: Callable[[np.ndarray], np.ndarray]
 
     def _check_proposal(
-        self, trial: Trial, values, bounds, initial: float, lower: float | None
+        self,
+        trial: Trial,
+        values: np.ndarray | None,
+        bounds: Bounds,
+        initial: float,
+        lower: float | None,
     ) -> tuple[Trial, np.ndarray | None]:
         """Apply the same decision rules to every returned incumbent."""
         if (
@@ -133,7 +146,7 @@ class CopyModel:
         solve may return a feasible, improving incumbent at its deadline. Keep the
         verified start on ties. The time budget applies to each integer attempt.
         """
-        from scipy.optimize import Bounds
+        opt = optimize()
 
         if (
             self.cost.ndim != 1
@@ -161,11 +174,11 @@ class CopyModel:
             )
         initial = float(self.cost @ start)
         binary = np.arange(len(self.cost)) < self.copies
-        trials = []
+        trials: list[Trial] = []
         begin = monotonic()
         lp = run_milp(
             self.cost,
-            bounds=Bounds(low, self.upper),  # pyright: ignore[reportArgumentType]
+            bounds=opt.Bounds(low, self.upper),
             constraints=self.constraints,
         )
         trials.append(
@@ -180,6 +193,10 @@ class CopyModel:
             and np.isfinite(lp.x).all()
         ):
             fixed = binary & (np.abs(lp.x - start) <= 1e-7)
+            # If the start already meets the gap, the solver can stop at a
+            # tie. Allow substitutions among all copies used by either fit.
+            if meets_integer_fit_gap(lp.fun, initial, MAX_GAP):
+                fixed &= start == 0
         for stage in ("agreement", "full"):
             reduced = stage == "agreement"
             if reduced and not fixed.any():
@@ -188,7 +205,7 @@ class CopyModel:
             if reduced:
                 lo[fixed] = hi[fixed] = start[fixed]
             free = int(np.count_nonzero(binary & (hi != lo)))
-            bounds = Bounds(lo, hi)  # pyright: ignore[reportArgumentType]
+            bounds = opt.Bounds(lo, hi)
             begin = monotonic()
             result = run_milp(
                 self.cost,

@@ -7,7 +7,7 @@ import math
 import zlib
 from dataclasses import fields
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypeGuard, cast
 from zipfile import BadZipFile
 
 import click
@@ -18,7 +18,7 @@ from synthpopcan.cli_output import write_json_object, write_output
 from synthpopcan.workflows.preparation import publish_preparation
 
 if TYPE_CHECKING:
-    from synthpopcan.regional import RegionalInput
+    from synthpopcan.regional import RegionalInput, RegionalReport
 
 
 def _identifiers(values: np.ndarray, name: str) -> list[str]:
@@ -34,6 +34,24 @@ def _identifiers(values: np.ndarray, name: str) -> list[str]:
     )
 
 
+def _array_member(value: object) -> TypeGuard[np.ndarray]:
+    # NumPy can return raw bytes for an archive entry without an NPY header.
+    return isinstance(value, np.ndarray)
+
+
+def _compact_member(value: object) -> np.ndarray:
+    """Keep a single read-only row when all municipalities share a field."""
+    if not _array_member(value):
+        raise ValueError("Store each field as a NumPy array.")
+    if value.ndim < 2 or len(value) < 2 or value.dtype.kind not in "biuf":
+        return value
+    first = value[0]
+    if all(np.array_equal(first, row) for row in value[1:]):
+        # A slice alone would retain the entire uncompressed archive member.
+        return np.broadcast_to(first.copy(), value.shape)
+    return value
+
+
 def _load_arrays(path: Path, names: set[str]) -> dict[str, np.ndarray]:
     """Reject incomplete, duplicate or pickled NPZ members before fitting."""
     try:
@@ -47,10 +65,9 @@ def _load_arrays(path: Path, names: set[str]) -> dict[str, np.ndarray]:
                     + ", ".join(sorted(names))
                     + "."
                 )
-            arrays = {key: source[key] for key in sorted(names)}
-            if not all(isinstance(array, np.ndarray) for array in arrays.values()):
-                raise ValueError("Store each field as a NumPy array.")
-            return arrays
+            return {
+                key: _compact_member(cast(object, source[key])) for key in sorted(names)
+            }
     except (BadZipFile, EOFError, zlib.error) as exc:
         raise ValueError(
             "The regional .npz is incomplete or damaged. "
@@ -101,14 +118,27 @@ def _read_region(path: Path) -> tuple[list[str], dict[str, RegionalInput]]:
         _check_stack(name, values, len(municipalities))
     if arrays["baseline"].shape != (len(municipalities), len(candidates)):
         raise ValueError("Align each baseline row with candidate_ids.")
-    inputs = {}
+    inputs: dict[str, RegionalInput] = {}
     for i, area in enumerate(municipalities):
-        data: dict[str, Any] = {key: arrays[key][i] for key in names}
-        data["seven_owners"] = int(data["seven_owners"])
-        data["seven_renters"] = int(data["seven_renters"])
-        data["two_person_tenure"] = tuple(map(int, data["two_person_tenure"]))
+        owners, renters = arrays["two_person_tenure"][i]
         inputs[area] = RegionalInput(
-            site=Municipality(**data),
+            site=Municipality(
+                cells=arrays["cells"][i],
+                targets=arrays["targets"][i],
+                weights=arrays["weights"][i],
+                baseline=arrays["baseline"][i],
+                adult_reference=arrays["adult_reference"][i],
+                adults=arrays["adults"][i],
+                shelter=arrays["shelter"][i],
+                seven_owners=int(arrays["seven_owners"][i]),
+                seven_renters=int(arrays["seven_renters"][i]),
+                moments=arrays["moments"][i],
+                degree=arrays["degree"][i],
+                degree_targets=arrays["degree_targets"][i],
+                child_shares=arrays["child_shares"][i],
+                penalty=arrays["penalty"][i],
+                two_person_tenure=(int(owners), int(renters)),
+            ),
             veto=arrays["veto"][i],
             protected=arrays["protected"][i],
         )
@@ -117,7 +147,7 @@ def _read_region(path: Path) -> tuple[list[str], dict[str, RegionalInput]]:
 
 def _fit_and_write(
     prepared: Path, stage: Path, repair: bool, seconds: float
-) -> dict[str, Any]:
+) -> RegionalReport:
     from synthpopcan.regional import fit_region
 
     candidates, inputs = _read_region(prepared)

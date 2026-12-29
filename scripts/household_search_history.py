@@ -4,18 +4,43 @@ For new fits use scripts.municipal_fit. Archive drivers import helpers as
 standalone modules with the scripts directory on the Python path.
 """
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, NamedTuple
+from collections.abc import Iterator, Sequence
+from typing import NamedTuple, TypeAlias
 
 import numpy as np
 
-if TYPE_CHECKING:
-    from scipy.optimize import LinearConstraint
+from synthpopcan._household_solver import feasible, meets_integer_fit_gap, run_milp
+from synthpopcan._regional_scipy import Constraint, SolverResult, optimize
 
-if __package__:
-    from .household_solver import feasible, meets_integer_fit_gap, run_milp
-else:
-    from household_solver import feasible, meets_integer_fit_gap, run_milp
+
+def _integer(value: object) -> bool:
+    return isinstance(value, int)
+
+
+def _relaxation(result: SolverResult) -> tuple[np.ndarray, float] | None:
+    """Only a solved relaxation with a finite objective can certify a retry."""
+    if (
+        not result.success
+        or result.x is None
+        or not np.isfinite(result.x).all()
+        or result.fun is None
+        or not np.isfinite(result.fun)
+    ):
+        return None
+    return result.x, result.fun
+
+
+def _competitive_relaxation(
+    result: SolverResult, lower: float, tolerance: float
+) -> np.ndarray | None:
+    """Skip local bounds too expensive to certify against the unrestricted LP."""
+    solution = _relaxation(result)
+    if solution is None:
+        return None
+    values, cost = solution
+    if cost - lower > tolerance * abs(cost) + 1e-7:
+        return None
+    return values
 
 
 def integer_fit_fixings(
@@ -41,7 +66,7 @@ def integer_fit_fixings(
         or binary.shape != relaxed.shape
         or binary.dtype.kind != "b"
         or not np.isfinite(relaxed).all()
-        or not isinstance(width, int)
+        or not _integer(width)
         or width < 0
         or (relaxed[binary] < -1e-7).any()
         or (relaxed[binary] > 1 + 1e-7).any()
@@ -85,7 +110,7 @@ def regional_copy_cost(used: np.ndarray, reserved: np.ndarray) -> np.ndarray:
 def recovery_bounds(
     binary: np.ndarray,
     upper: np.ndarray,
-    constraints: Sequence["LinearConstraint"],
+    constraints: Sequence[Constraint],
     incumbent: np.ndarray,
     sizes: np.ndarray,
     *,
@@ -104,7 +129,7 @@ def recovery_bounds(
         or incumbent.shape != binary.shape
         or sizes.shape != (int(binary.sum()),)
         or not np.isin(sizes, np.arange(1, 8)).all()
-        or not isinstance(through_size, int)
+        or not _integer(through_size)
         or isinstance(through_size, bool)
         or not 1 <= through_size <= 7
         or not (upper[binary] == 1).all()
@@ -144,7 +169,7 @@ def try_endpoint_recovery(
     cost: np.ndarray,
     binary: np.ndarray,
     upper: np.ndarray,
-    constraints: Sequence["LinearConstraint"],
+    constraints: Sequence[Constraint],
     incumbent: np.ndarray,
     sizes: np.ndarray,
     *,
@@ -161,7 +186,7 @@ def try_endpoint_recovery(
     """
     from time import monotonic
 
-    from scipy.optimize import Bounds
+    opt = optimize()
 
     if (
         cost.shape != binary.shape
@@ -177,7 +202,7 @@ def try_endpoint_recovery(
     start = monotonic()
     lp = run_milp(
         cost,
-        bounds=Bounds(low, high),  # pyright: ignore[reportArgumentType]
+        bounds=opt.Bounds(low, high),
         constraints=constraints,
     )
     trials = [
@@ -185,17 +210,19 @@ def try_endpoint_recovery(
             "lp", int(binary.sum()), int(lp.status), lp.fun, monotonic() - start
         )
     ]
-    if not lp.success or lp.x is None or not np.isfinite(lp.x).all():
+    relaxation = _relaxation(lp)
+    if relaxation is None:
         return None, trials
+    values, lower = relaxation
     for width in (0, 180):
-        fixed = integer_fit_fixings(lp.x, binary, width=width, incumbent=incumbent)
+        fixed = integer_fit_fixings(values, binary, width=width, incumbent=incumbent)
         lo, hi = low.copy(), high.copy()
         lo[fixed] = hi[fixed] = incumbent[fixed]
         start = monotonic()
         result = run_milp(
             cost,
             integrality=binary.astype(int),
-            bounds=Bounds(lo, hi),  # pyright: ignore[reportArgumentType]
+            bounds=opt.Bounds(lo, hi),
             constraints=constraints,
             options={"time_limit": seconds, "mip_rel_gap": 0.04},
         )
@@ -208,15 +235,15 @@ def try_endpoint_recovery(
             getattr(result, "mip_node_count", None),
         )
         trials.append(trial)
-        if result.status not in (0, 1) or result.x is None:
+        if result.status not in (0, 1) or result.x is None or result.fun is None:
             continue
         x = result.x.copy()
         x[binary] = np.rint(x[binary])
         value = float(cost @ x)
         trials[-1] = trial._replace(rounded=value)
         if (
-            meets_integer_fit_gap(lp.fun, result.fun, 0.04)
-            and meets_integer_fit_gap(lp.fun, value, 0.04)
+            meets_integer_fit_gap(lower, result.fun, 0.04)
+            and meets_integer_fit_gap(lower, value, 0.04)
             and value < baseline - 1e-7
             and feasible(x, lo, hi, constraints)
         ):
@@ -241,7 +268,10 @@ class SizeFitReference(NamedTuple):
             raise ValueError("Align size, tenure and baseline selection for each copy.")
 
 
-def _size_searches(nearest: int, original: int):
+_Search: TypeAlias = tuple[int, int | None, int, int]
+
+
+def _size_searches(nearest: int, original: int) -> Iterator[_Search]:
     """Yield maximum free size, temporary rental target, width and draw seed."""
     if nearest != original:
         yield 4, nearest, 80, 4307
@@ -254,9 +284,9 @@ def _size_searches(nearest: int, original: int):
 
 def _restricted_plans(
     relaxed: np.ndarray, binary: np.ndarray, size_reference: SizeFitReference | None
-):
+) -> tuple[np.ndarray, list[_Search]]:
     """Reproduce the rental objective and size order from the archived fit."""
-    plans: list[tuple[int, int | None, int, int]] = [(0, None, 180, 4307)]
+    plans: list[_Search] = [(0, None, 180, 4307)]
     rental = np.zeros_like(relaxed, dtype=float)
     if size_reference is not None:
         sizes, tenure, selected = size_reference
@@ -271,7 +301,7 @@ def try_restricted_integer_fit(
     cost: np.ndarray,
     binary: np.ndarray,
     upper: np.ndarray,
-    constraints: Sequence["LinearConstraint"],
+    constraints: Sequence[Constraint],
     *,
     tolerance: float = 0.04,
     size_reference: SizeFitReference | None = None,
@@ -287,7 +317,7 @@ def try_restricted_integer_fit(
     validates realized counts and composition.
     """
 
-    from scipy.optimize import Bounds, LinearConstraint
+    opt = optimize()
 
     if (
         cost.ndim != 1
@@ -306,59 +336,56 @@ def try_restricted_integer_fit(
         size_reference.validate(int(binary.sum()))
     relaxed = run_milp(
         cost,
-        bounds=Bounds(0, upper),  # pyright: ignore[reportArgumentType]
+        bounds=opt.Bounds(0, upper),
         constraints=constraints,
         options={"time_limit": 4.0},
     )
-    if not relaxed.success or relaxed.x is None or not np.isfinite(relaxed.x).all():
+    relaxation = _relaxation(relaxed)
+    if relaxation is None:
         return None
-    rental, plans = _restricted_plans(relaxed.x, binary, size_reference)
+    values, lower = relaxation
+    rental, plans = _restricted_plans(values, binary, size_reference)
     for last, target, width, seed in plans:
         rows = list(constraints)
         low = np.zeros_like(cost, dtype=float)
         high = upper.copy()
         free = binary.copy()
-        local = relaxed
+        local_values = values
         if last and size_reference is not None:
             free[binary] = size_reference.sizes <= last
             low[binary] = high[binary] = size_reference.selected
             low[free], high[free] = 0, 1
             if target is not None:
-                rows.append(LinearConstraint(rental[None, :], target, target))
+                rows.append(opt.LinearConstraint(rental[None, :], target, target))
             local = run_milp(
                 cost,
-                bounds=Bounds(low, high),  # pyright: ignore[reportArgumentType]
+                bounds=opt.Bounds(low, high),
                 constraints=rows,
                 options={"time_limit": 3.0},
             )
-            # An already too expensive local relaxation cannot certify
-            # any of its integer points against the unrestricted LP.
-            if (
-                not local.success
-                or local.x is None
-                or not np.isfinite(local.x).all()
-                or local.fun - relaxed.fun > tolerance * abs(local.fun) + 1e-7
-            ):
+            local_values = _competitive_relaxation(local, lower, tolerance)
+            if local_values is None:
                 continue
-        fixed = integer_fit_fixings(local.x, free, width=width, seed=seed)
-        low[fixed] = high[fixed] = np.rint(local.x[fixed])
+        fixed = integer_fit_fixings(local_values, free, width=width, seed=seed)
+        low[fixed] = high[fixed] = np.rint(local_values[fixed])
         fit = run_milp(
             cost,
             integrality=binary.astype(int),
-            bounds=Bounds(low, high),  # pyright: ignore[reportArgumentType]
+            bounds=opt.Bounds(low, high),
             constraints=rows,
             options={"time_limit": 3.0, "mip_rel_gap": tolerance},
         )
         if (
             fit.status not in (0, 1)
             or fit.x is None
-            or not meets_integer_fit_gap(relaxed.fun, fit.fun, tolerance)
+            or fit.fun is None
+            or not meets_integer_fit_gap(lower, fit.fun, tolerance)
         ):
             continue
         candidate = fit.x.copy()
         candidate[binary] = np.rint(candidate[binary])
-        if meets_integer_fit_gap(relaxed.fun, cost @ candidate, tolerance) and feasible(
-            candidate, low, high, rows
-        ):
+        if meets_integer_fit_gap(
+            lower, float(cost @ candidate), tolerance
+        ) and feasible(candidate, low, high, rows):
             return candidate
     return None

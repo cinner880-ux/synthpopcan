@@ -1066,6 +1066,8 @@ municipalities, N counts candidates and A counts protected adult
 composition categories. Each shape includes its leading municipality
 dimension. Use fixed-width Unicode identifiers and numeric arrays.
 Object arrays, pickles, missing fields and duplicate IDs are rejected.
+The CLI shares storage for identical numeric rows across municipalities.
+Keep the full municipality dimension in the input file.
 
 | Array | Shape | Meaning |
 | --- | --- | --- |
@@ -1179,10 +1181,17 @@ np.savez_compressed(
   starts remain.
 
 The initial pass protects earlier choices and later starts under an
-eight-copy limit. Repair revisits retained starts using the actual
+eight-copy limit. The reduced search normally fixes copy decisions where
+the starting allocation and the linear relaxation agree. If the start
+already meets the 4% objective bound, it fixes only the copies both leave
+unused. The search still requires a strict improvement and the same 4%
+bound before accepting a reduced fit. A full search can follow if needed.
+
+Repair revisits retained starts using the actual
 allocations in the rest of the draw. It evaluates up to eight such
-municipalities together, rechecks the entire traversal, and accepts
-only combinations that improve the aggregate score. Local reuse and
+municipalities together. Each proposal keeps the verified scores before
+the first change and rechecks every municipality from that change onward.
+Only combinations that improve the aggregate score qualify. Local reuse and
 renter-share error cannot rise in any municipality. Regional extra
 uses, local copies, peak and sum of squared uses cannot increase.
 Accepted changes stay fixed. Remaining cases get another attempt

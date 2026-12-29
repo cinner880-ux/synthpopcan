@@ -53,6 +53,35 @@ def invoke(path, *options):
     )
 
 
+def test_archive_shares_only_identical_rows_and_releases_the_stack(tmp_path, arrays):
+    from synthpopcan.cli_regional import _read_region
+
+    arrays["shelter"] = arrays["shelter"].astype(float)
+    arrays["shelter"][1, -1] = np.nextafter(900.0, np.inf)
+    path = tmp_path / "prepared.npz"
+    np.savez_compressed(path, **arrays)
+    _, inputs = _read_region(path)
+    first, second = inputs.values()
+    for a, b in (
+        (first.site.cells, second.site.cells),
+        (first.site.adults, second.site.adults),
+        (first.veto, second.veto),
+    ):
+        assert np.shares_memory(a, b)
+        assert not a.flags.writeable and a.base.nbytes == a.nbytes
+    assert first.site.shelter[-1] == 900
+    assert second.site.shelter[-1] == np.nextafter(900.0, np.inf)
+
+
+def test_archive_keeps_conflicting_shared_cells_visible(tmp_path, arrays):
+    path = tmp_path / "conflict.npz"
+    arrays["cells"][1, [50, 51], 1] = [0, 2]
+    np.savez(path, **arrays)
+    result = invoke(path)
+    assert result.exit_code != 0 and "align the shared candidate" in result.output
+    assert not (tmp_path / "out").exists()
+
+
 def test_default_publishes_in_input_order_and_reports_error(
     tmp_path, arrays, monkeypatch
 ):

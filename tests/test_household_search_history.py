@@ -56,18 +56,23 @@ def test_restricted_fit_preserves_exact_totals():
     np.testing.assert_array_equal(upper, [1, 1, np.inf])
 
 
-@pytest.mark.parametrize("failure", ["relaxation", "timeout", "gap", "infeasible"])
+@pytest.mark.parametrize(
+    "failure",
+    ["relaxation", "timeout", "gap", "infeasible", "missing_bound", "missing_cost"],
+)
 def test_restricted_fit_requests_full_solve_on_failure(monkeypatch, failure):
     from types import SimpleNamespace
 
     opt = pytest.importorskip("scipy.optimize")
     relaxed = SimpleNamespace(
-        success=failure != "relaxation", x=np.array([0.5]), fun=-1
+        success=failure != "relaxation",
+        x=np.array([0.5]),
+        fun=None if failure == "missing_bound" else -1,
     )
     fit = SimpleNamespace(
         status=1,
         x=None if failure == "timeout" else np.array([1.0]),
-        fun=-0.5 if failure == "gap" else -1,
+        fun={"gap": -0.5, "missing_cost": None}.get(failure, -1),
     )
     attempts = iter([relaxed, fit])
     monkeypatch.setattr(opt, "milp", lambda *a, **kw: next(attempts))
@@ -136,7 +141,8 @@ def test_size_retries_keep_full_guards_and_release_temporary_count(monkeypatch):
     assert result[0] == 1 and result[2:].sum() == 1
 
 
-def test_size_retries_discard_local_optima_outside_full_gap(monkeypatch):
+@pytest.mark.parametrize("local_cost", ["actual", None, np.nan])
+def test_size_retries_discard_uncertified_local_optima(monkeypatch, local_cost):
     from types import SimpleNamespace
 
     opt = pytest.importorskip("scipy.optimize")
@@ -147,7 +153,10 @@ def test_size_retries_discard_local_optima_outside_full_gap(monkeypatch):
         trials.append(kwargs)
         if len(trials) == 2:
             return SimpleNamespace(status=1, x=None)
-        return solver(*args, **kwargs)
+        result = solver(*args, **kwargs)
+        if len(trials) > 2 and local_cost != "actual":
+            result.fun = local_cost
+        return result
 
     monkeypatch.setattr(opt, "milp", timeout_first)
     # Every local relaxation would fix the expensive size-five choice.
@@ -304,7 +313,17 @@ def test_endpoint_recovery_can_exchange_large_copies_and_retains_the_incumbent()
 
 @pytest.mark.parametrize(
     "case",
-    ["no_lp", "no_solution", "solver_gap", "rounded_gap", "infeasible", "tie", "retry"],
+    [
+        "no_lp",
+        "no_solution",
+        "solver_gap",
+        "rounded_gap",
+        "infeasible",
+        "tie",
+        "retry",
+        "missing_bound",
+        "missing_cost",
+    ],
 )
 def test_endpoint_recovery_never_weakens_acceptance_on_retry(monkeypatch, case):
     opt = pytest.importorskip("scipy.optimize")
@@ -321,21 +340,23 @@ def test_endpoint_recovery_never_weakens_acceptance_on_retry(monkeypatch, case):
                 status=1 if case == "no_lp" else 0,
                 success=case != "no_lp",
                 x=np.array([0, 1, 1]),
-                fun=-105 if case == "rounded_gap" else -100,
+                fun={"rounded_gap": -105, "missing_bound": None}.get(case, -100),
             )
         assert kwargs["constraints"] is rows
         assert kwargs["options"]["mip_rel_gap"] == 0.04
         if case == "no_solution" or len(calls) == 2:
             return opt.OptimizeResult(status=1, x=None, fun=None)
         x = {"infeasible": [0, 0, 1], "tie": anchor}.get(case, [0, 1, 1])
-        value = {"solver_gap": -95, "rounded_gap": -104}.get(case, -100)
+        value = {"solver_gap": -95, "rounded_gap": -104, "missing_cost": None}.get(
+            case, -100
+        )
         return opt.OptimizeResult(status=1, x=np.array(x, float), fun=value)
 
     monkeypatch.setattr(opt, "milp", solve)
     result, trials = pilot.try_endpoint_recovery(
         costs, np.ones(3, bool), np.ones(3), rows, anchor, np.array([7, 7, 3])
     )
-    assert len(trials) == (1 if case == "no_lp" else 3)
+    assert len(trials) == (1 if case in {"no_lp", "missing_bound"} else 3)
     if case == "retry":
         np.testing.assert_array_equal(result, [0, 1, 1])
         assert trials[-1].stage == "endpoint180"

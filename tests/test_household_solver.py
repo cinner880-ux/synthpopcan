@@ -48,6 +48,38 @@ def test_real_integer_fit_retains_lp_agreement_and_strictly_improves(model):
     np.testing.assert_array_equal(choice.vector, BEST)
 
 
+@pytest.mark.parametrize(("second_cost", "first_fixed"), [(5, False), (6, True)])
+def test_start_at_gap_can_replace_shared_picks_but_still_rejects_ties(
+    monkeypatch, second_cost, first_fixed
+):
+    opt = pytest.importorskip("scipy.optimize")
+    model = CopyModel(
+        cost=np.array([95.0, second_cost, 1.0, 99.0]),
+        copies=4,
+        upper=np.ones(4),
+        constraints=[opt.LinearConstraint([[1, 1, 1, 1]], 2, 2)],
+        reconstruct=np.copy,
+    )
+    start = np.array([1.0, 1, 0, 0])
+    best = np.array([1.0, 0, 1, 0])
+    # At 100 the start is exactly 4% above the bound under the fit rule.
+    # At 101 it is outside. Both searches must still improve on the start.
+    calls = fake_solver(
+        monkeypatch,
+        answer(best, 96, 0),
+        answer(start, 95 + second_cost),
+        answer(best, 96),
+    )
+    choice = model.select(start)
+    assert choice.stage == "full"
+    np.testing.assert_array_equal(calls[1]["bounds"].lb, [first_fixed, 0, 0, 0])
+    np.testing.assert_array_equal(calls[1]["bounds"].ub, [1, 1, 1, 0])
+    np.testing.assert_array_equal(calls[2]["bounds"].ub, np.ones(4))
+    assert choice.trials[1].outcome == (
+        "uncertified" if first_fixed else "no improvement"
+    )
+
+
 @pytest.mark.parametrize(
     ("failed", "reason"),
     [

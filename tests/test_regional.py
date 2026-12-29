@@ -121,6 +121,41 @@ def test_reuse_gain_alone_cannot_override_original_prefix_score(draw):
     assert result.report["usage"] == result.report["initial_usage"]
 
 
+@pytest.mark.parametrize("reject_last", [False, True])
+def test_middle_repair_reuses_only_the_unchanged_prefix(draw, monkeypatch, reject_last):
+    pytest.importorskip("scipy.optimize")
+    items = [draw["East"], draw["West"], draw["East"]]
+    starts = np.stack([item.site.baseline for item in items]).astype(np.int64)
+    proposed = starts.copy()
+    proposed[1] = [0, 1, 0, 1]
+    totals = regional._reprice(items, starts, starts, [0.0], 0)
+    expected = regional._reprice(items, starts, proposed, [0.0], 0)
+    assert totals is not None and expected is not None
+    # Reusing fewer candidates changes the last price even with the same row.
+    assert expected[3] - expected[2] != totals[3] - totals[2]
+    saved = totals.copy()
+    price = regional._price
+    calls = []
+
+    def record(item, used, pending, row):
+        calls.append(item)
+        if reject_last and item is items[-1]:
+            return None
+        return price(item, used, pending, row)
+
+    monkeypatch.setattr(regional, "_price", record)
+    options = [[starts[0]], [starts[1], proposed[1]], [starts[2]]]
+    result = regional._select(items, starts, options, totals)
+    assert calls == items[1:]
+    assert totals == saved
+    if reject_last:
+        assert result is None
+    else:
+        assert result is not None
+        np.testing.assert_array_equal(result[0], proposed)
+        assert result[1] == expected
+
+
 def test_single_municipality_and_no_two_person_denominator(draw):
     pytest.importorskip("scipy.optimize")
     item = draw["West"]
