@@ -46,6 +46,29 @@ test("language selector works with the keyboard and updates shared accessibility
   );
 });
 
+test("arrow keys switch languages without moving focus from the selector", async ({
+  page,
+}) => {
+  await openWorkbench(page);
+  const selector = page.locator("#web-locale");
+  const label = page.locator("#web-locale-label");
+  await page.keyboard.press("Tab");
+  await expect(selector).toBeFocused();
+  await expect(selector).toHaveValue("en-CA");
+
+  await page.keyboard.press("ArrowDown");
+  await expect(selector).toHaveValue("fr-CA");
+  await expect(label).toHaveText("Langue");
+  await expect(label).toBeVisible();
+  await expect(selector).toBeFocused();
+
+  await page.keyboard.press("ArrowUp");
+  await expect(selector).toHaveValue("en-CA");
+  await expect(label).toHaveText("Language");
+  await expect(label).toBeVisible();
+  await expect(selector).toBeFocused();
+});
+
 test("a missing French catalogue falls back to a usable English interface", async ({
   page,
 }) => {
